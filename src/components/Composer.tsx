@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { useSendEmail } from '../hooks/useGmail';
+import { useProfile, useSendEmail } from '../hooks/useGmail';
 import { buildMimeMessage } from '../utils/gmailParser';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../context/AuthContext';
 
-interface ComposerSheetProps {
+interface ComposerProps {
   onClose: () => void;
 }
 
-export function ComposerSheet({ onClose }: ComposerSheetProps) {
-  const { user } = useAuth();
+export function Composer({ onClose }: ComposerProps) {
+  const { data: profile } = useProfile();
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -78,7 +77,7 @@ export function ComposerSheet({ onClose }: ComposerSheetProps) {
         {/* From Field */}
         <View className="flex-row items-center border-b border-gray-100 py-3 mb-2">
           <Text className="text-gray-400 font-bold text-sm mr-2 w-14">From:</Text>
-          <Text className="text-gray-800 font-semibold text-sm flex-1">{user?.email || 'arlene@mail.com'}</Text>
+          <Text className="text-gray-800 font-semibold text-sm flex-1">{profile?.emailAddress ?? ''}</Text>
         </View>
 
         {/* To Field */}

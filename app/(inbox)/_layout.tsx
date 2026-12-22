@@ -5,6 +5,7 @@ export default function InboxLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="mail/[id]" />
+      <Stack.Screen name="compose" options={{ presentation: 'modal' }} />
     </Stack>
   );
 }

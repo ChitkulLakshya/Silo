@@ -1,35 +1,38 @@
-import React, { useEffect } from 'react';
-import { View, Text, TouchableOpacity, SafeAreaView, Dimensions, StatusBar } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, StatusBar } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
-import { saveTokens } from '../utils/auth';
+import { GMAIL_SCOPES, googleClientIds, isGoogleConfigured } from '../config/google';
 
 WebBrowser.maybeCompleteAuthSession();
 
 interface LoginScreenProps {
-  onLoginSuccess: () => void;
+  onLogin: (accessToken: string) => Promise<void>;
 }
 
-export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
-  // Using Expo Auth Session for Google
+export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [request, response, promptAsync] = Google.useAuthRequest({
-    androidClientId: process.env.EXPO_PUBLIC_ANDROID_CLIENT_ID || 'dummy-android-client-id.apps.googleusercontent.com',
-    iosClientId: process.env.EXPO_PUBLIC_IOS_CLIENT_ID || 'dummy-ios-client-id.apps.googleusercontent.com',
-    webClientId: process.env.EXPO_PUBLIC_WEB_CLIENT_ID || 'dummy-web-client-id.apps.googleusercontent.com',
-    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+    ...googleClientIds,
+    scopes: GMAIL_SCOPES,
   });
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    if (response?.type === 'success') {
-      const { authentication } = response;
-      if (authentication?.accessToken) {
-        saveTokens(authentication.accessToken, authentication.refreshToken).then(() => {
-          onLoginSuccess();
-        });
-      }
-    }
-  }, [response]);
+    const token = response?.type === 'success' ? response.authentication?.accessToken : null;
+    if (token) onLogin(token).catch(() => setSaveFailed(true));
+  }, [response, onLogin]);
+
+  let message: string | null = null;
+  if (!isGoogleConfigured) {
+    message =
+      'Google sign-in is not set up in this build. Add your client IDs to .env (see .env.example) and restart.';
+  } else if (saveFailed) {
+    message = 'Could not save your session. Please try again.';
+  } else if (response?.type === 'error') {
+    message = response.error?.message ?? 'Google sign-in failed. Please try again.';
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-[#F9FAFB]">
@@ -45,27 +48,35 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           SILO
         </Text>
         <Text className="text-lg text-gray-500 font-medium text-center mb-12">
-          Enterprise Secure Mail
+          Your work email, on its own
         </Text>
 
         {/* Action Section */}
         <View className="w-full">
           <TouchableOpacity 
             activeOpacity={0.8}
-            onPress={() => promptAsync()}
-            disabled={!request}
-            className="w-full bg-[#0A56CF] rounded-2xl py-4 flex-row items-center justify-center shadow-lg shadow-blue-500/30"
+            onPress={() => {
+              setSaveFailed(false);
+              promptAsync();
+            }}
+            disabled={!request || !isGoogleConfigured}
+            className="w-full bg-[#0A56CF] rounded-2xl py-4 flex-row items-center justify-center shadow-lg shadow-blue-500/30 disabled:opacity-50"
           >
             <MaterialCommunityIcons name="google" size={24} color="#ffffff" className="mr-3" />
             <Text className="text-white font-bold text-lg ml-2">Connect Work Email</Text>
           </TouchableOpacity>
+          {message && (
+            <Text accessibilityRole="alert" className="text-red-600 text-sm font-medium text-center mt-4">
+              {message}
+            </Text>
+          )}
         </View>
 
         {/* Security Microcopy */}
         <View className="mt-8 bg-gray-100 rounded-2xl p-4 flex-row items-start border border-gray-200">
           <Feather name="info" size={20} color="#4B5563" className="mt-0.5" />
           <Text className="text-sm text-gray-600 font-medium ml-3 flex-1 leading-relaxed">
-            Your data is saved locally on this device. This connection is strictly sandboxed to email and will <Text className="font-bold text-gray-900">never</Text> sync with your device's Google Photos, Drive, or system accounts.
+            Silo only asks for access to Gmail. It <Text className="font-bold text-gray-900">never</Text> requests your Google Photos or Drive.
           </Text>
         </View>
 

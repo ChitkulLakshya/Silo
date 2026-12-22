@@ -103,7 +103,6 @@ export default function MailScreen() {
 
   // Muted sender display format
   const cleanSenderName = sender.split('<')[0].trim();
-  const cleanSenderEmail = sender.includes('<') ? sender.split('<')[1].replace('>', '').trim() : '';
 
   return (
     <View className="flex-1 bg-white">

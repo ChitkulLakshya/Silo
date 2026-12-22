@@ -1,7 +1,9 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { deleteToken, loadToken, saveToken } from '../utils/tokenStorage';
 
 type AuthContextType = {
+  /** True until the stored session has been read; screens should not redirect before then. */
+  isLoading: boolean;
   isAuthenticated: boolean;
   accessToken: string | null;
   login: (token: string) => Promise<void>;
@@ -12,35 +14,31 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Check for stored token on mount
-    SecureStore.getItemAsync('zenmail_token').then(token => {
-      if (token) {
-        setAccessToken(token);
-        setIsAuthenticated(true);
-      }
-    });
+    loadToken()
+      .then(setAccessToken)
+      .catch((error) => console.warn('Could not read the stored session', error))
+      .finally(() => setIsLoading(false));
   }, []);
 
-  const login = async (token: string) => {
-    await SecureStore.setItemAsync('zenmail_token', token);
+  const login = useCallback(async (token: string) => {
+    await saveToken(token);
     setAccessToken(token);
-    setIsAuthenticated(true);
-  };
+  }, []);
 
-  const logout = async () => {
-    await SecureStore.deleteItemAsync('zenmail_token');
+  const logout = useCallback(async () => {
+    await deleteToken();
     setAccessToken(null);
-    setIsAuthenticated(false);
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ isAuthenticated, accessToken, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ isLoading, isAuthenticated: accessToken !== null, accessToken, login, logout }),
+    [isLoading, accessToken, login, logout],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => {

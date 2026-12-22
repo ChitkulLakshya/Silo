@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient, InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, InfiniteData } from '@tanstack/react-query';
 import { parseGmailMessage, ParsedEmail } from '../utils/gmailParser';
 import { useAuth } from '../context/AuthContext';
 
@@ -46,6 +46,25 @@ export function useEmails() {
     getNextPageParam: (lastPage) => lastPage.nextPageToken,
     enabled: !!accessToken,
     staleTime: 1000 * 60 * 5, // Cache for 5 minutes
+  });
+}
+
+const fetchProfile = async (token: string): Promise<{ emailAddress: string }> => {
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Failed to fetch profile');
+  return res.json();
+};
+
+export function useProfile() {
+  const { accessToken } = useAuth();
+
+  return useQuery({
+    queryKey: ['profile'],
+    queryFn: () => fetchProfile(accessToken!),
+    enabled: !!accessToken,
+    staleTime: Infinity,
   });
 }
 
