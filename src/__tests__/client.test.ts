@@ -1,5 +1,5 @@
 import { createTokenCache } from '../auth/tokenCache';
-import { createGmailClient, GmailError, isRetryable, SessionExpiredError } from '../gmail/client';
+import { createGmailClient, GmailError, isRetryable, NetworkError, SessionExpiredError } from '../gmail/client';
 
 const respond = (status: number, body: object = {}) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -66,21 +66,28 @@ it('ignores a token that arrives after signing out', async () => {
   expect(fetchToken).toHaveBeenCalledTimes(2);
 });
 
-it('keeps the page when one message was deleted meanwhile', async () => {
-  fetchMock.mockImplementation(async (url) => {
-    if (url.includes('/messages?')) return respond(200, { messages: [{ id: 'gone' }, { id: 'kept' }] });
-    return url.includes('gone') ? respond(404) : respond(200, { id: 'kept', threadId: 't' });
-  });
-  const page = await setup(['t']).client.listMessages({ labelIds: ['INBOX'], search: 'from:ann & bob' });
-  expect(page.messages.map((message) => message.id)).toEqual(['kept']);
+it('reports a deleted message as missing rather than as an error', async () => {
+  fetchMock.mockResolvedValue(respond(404));
+  await expect(setup(['t']).client.getSummary('gone')).resolves.toBeNull();
+});
+
+it('encodes a search', async () => {
+  fetchMock.mockResolvedValue(respond(200, {}));
+  await setup(['t']).client.listIds({ labelIds: ['INBOX'], search: 'from:ann & bob' });
   expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get('q')).toBe('from:ann & bob');
+});
+
+it('tells losing the connection apart from a refusal', async () => {
+  fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+  await expect(setup(['t']).client.getProfile()).rejects.toThrow(NetworkError);
 });
 
 it.each([
   [new GmailError(429, '', ''), true],
   [new GmailError(403, 'userRateLimitExceeded', ''), true],
   [new GmailError(503, '', ''), true],
-  [new TypeError('Network request failed'), true],
+  [new NetworkError(), true],
+  [new TypeError('a bug, not a network problem'), false],
   [new GmailError(403, 'insufficientPermissions', ''), false],
   [new GmailError(404, '', ''), false],
   [new SessionExpiredError(), false],

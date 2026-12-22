@@ -1,6 +1,6 @@
 import { parseAddress, parseAddressList } from './address';
 import { decodeBase64Url, decodeEntities } from './text';
-import { Attachment, GmailMessage, GmailPart, MessageDetail, MessageSummary } from './types';
+import { Attachment, GmailMessage, GmailPart, MessageBody, MessageSummary } from './types';
 
 function getHeader(message: GmailMessage, name: string): string {
   const header = message.payload?.headers?.find((h) => h.name.toLowerCase() === name);
@@ -25,7 +25,7 @@ export function parseSummary(message: GmailMessage): MessageSummary {
  * Walks the MIME tree. Mail with attachments nests its body
  * (mixed > related > alternative > html), so the top level alone is not enough.
  */
-export function extractBody(root: GmailPart | undefined): Pick<MessageDetail, 'html' | 'text' | 'attachments'> {
+export function extractBody(root: GmailPart | undefined): Pick<MessageBody, 'html' | 'text' | 'attachments'> {
   const html: string[] = [];
   const text: string[] = [];
   const attachments: Attachment[] = [];
@@ -50,9 +50,8 @@ export function extractBody(root: GmailPart | undefined): Pick<MessageDetail, 'h
   return { html: html.join('<br>') || null, text: text.join('\n') || null, attachments };
 }
 
-export function parseDetail(message: GmailMessage): MessageDetail {
+export function parseBody(message: GmailMessage): MessageBody {
   return {
-    ...parseSummary(message),
     ...extractBody(message.payload),
     replyTo: parseAddressList(getHeader(message, 'reply-to')),
     messageId: getHeader(message, 'message-id'),

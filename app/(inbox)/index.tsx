@@ -1,14 +1,5 @@
-import { ComponentProps, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  SectionList,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ComponentProps, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -16,9 +7,9 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { Avatar } from '../../src/components/Avatar';
 import { ErrorView } from '../../src/components/ErrorView';
 import { IconButton } from '../../src/components/IconButton';
-import { InboxItem } from '../../src/components/InboxItem';
-import { useMessages, useProfile, useUnreadCount } from '../../src/hooks/useGmail';
-import { groupByDay } from '../../src/utils/dates';
+import { MessageList } from '../../src/components/MessageList';
+import { OutboxList } from '../../src/components/OutboxList';
+import { useAccount, useMailbox, useOutbox, useSearch, useSyncStatus, useUnreadCount } from '../../src/hooks/useMail';
 import { confirm } from '../../src/utils/notify';
 
 interface Mailbox {
@@ -35,6 +26,8 @@ const MAILBOXES: Mailbox[] = [
   { name: 'Social', icon: 'people-outline', labelIds: ['INBOX', 'CATEGORY_SOCIAL'] },
 ];
 
+const OUTBOX: Mailbox = { name: 'Outbox', icon: 'time-outline', labelIds: [] };
+
 function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -44,47 +37,95 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
-function unreadHeadline(count: number | undefined): string {
-  if (count === undefined) return 'Inbox';
+function unreadHeadline(count: number | null): string {
+  if (count === null) return 'Inbox';
   if (count === 0) return 'No unread email';
   return `${count.toLocaleString()} unread ${count === 1 ? 'email' : 'emails'}`;
+}
+
+function Spinner() {
+  return (
+    <View className="flex-1 items-center justify-center">
+      <ActivityIndicator size="large" color="#0B69FF" />
+    </View>
+  );
+}
+
+function MailboxMessages({ labelIds }: { labelIds: string[] }) {
+  const mailbox = useMailbox(labelIds);
+  if (mailbox.isLoading) return <Spinner />;
+  if (mailbox.hasFailed) {
+    return <ErrorView message="This mailbox isn’t saved on your device yet." onRetry={mailbox.retry} />;
+  }
+  return (
+    <MessageList
+      messages={mailbox.messages}
+      emptyText="Nothing here."
+      onEndReached={mailbox.loadMore}
+      isLoadingMore={mailbox.isLoadingMore}
+    />
+  );
+}
+
+function SearchResults({ text }: { text: string }) {
+  const { messages, isSearching, isLocalOnly, loadMore, isLoadingMore } = useSearch(text);
+  if (isSearching && messages.length === 0) return <Spinner />;
+  return (
+    <>
+      {isLocalOnly && (
+        <Text className="px-6 pb-2 text-xs text-gray-600">Gmail can’t be reached. Showing matches in saved mail.</Text>
+      )}
+      <MessageList
+        messages={messages}
+        emptyText="No email matches your search."
+        onEndReached={loadMore}
+        isLoadingMore={isLoadingMore}
+      />
+    </>
+  );
+}
+
+function SyncBanner() {
+  const { problem } = useSyncStatus();
+  if (!problem) return null;
+  return (
+    <Text accessibilityRole="alert" className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-100 text-amber-900 text-xs">
+      {problem === 'offline'
+        ? 'You’re offline. Showing saved mail; changes will be sent when you reconnect.'
+        : 'Couldn’t sync with Gmail. Silo will keep trying.'}
+    </Text>
+  );
 }
 
 export default function InboxScreen() {
   const router = useRouter();
   const { signOut } = useAuth();
-  const { data: profile } = useProfile();
-  const { data: unreadCount, refetch: refetchUnread } = useUnreadCount();
+  const email = useAccount();
+  const unreadCount = useUnreadCount();
+  const outbox = useOutbox();
 
-  const [mailbox, setMailbox] = useState(MAILBOXES[0]);
+  const [selected, setSelected] = useState(MAILBOXES[0]);
+  // The Outbox disappears once everything is sent.
+  const mailbox = selected === OUTBOX && outbox.length === 0 ? MAILBOXES[0] : selected;
+  const mailboxes = outbox.length > 0 ? [OUTBOX, ...MAILBOXES] : MAILBOXES;
+
   const [isSearching, setIsSearching] = useState(false);
   const [searchText, setSearchText] = useState('');
   const debouncedSearch = useDebounced(searchText.trim(), 400);
   // Closing search takes effect at once rather than after the delay.
   const search = isSearching && searchText ? debouncedSearch : '';
 
-  // Search covers all mail, not only the open mailbox.
-  const messages = useMessages({ labelIds: search ? [] : mailbox.labelIds, search });
-  const sections = useMemo(
-    () => groupByDay(messages.data?.pages.flatMap((page) => page.messages) ?? []),
-    [messages.data],
-  );
-
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const refresh = async () => {
-    setIsRefreshing(true);
-    await Promise.all([messages.refetch(), refetchUnread()]);
-    setIsRefreshing(false);
-  };
-
   const closeSearch = () => {
     setIsSearching(false);
     setSearchText('');
   };
 
-  const email = profile?.emailAddress ?? '';
+  const unsent = outbox.length === 1 ? '1 unsent email' : `${outbox.length} unsent emails`;
+  const signOutWarning = outbox.length
+    ? `${unsent} will be lost, and saved mail will be erased from this device.`
+    : 'Saved mail will be erased from this device.';
   const askToSignOut = () =>
-    confirm('Sign out?', `Silo will forget ${email || 'this account'} on this device.`, 'Sign out', () => {
+    confirm('Sign out?', signOutWarning, 'Sign out', () => {
       signOut().catch(console.warn);
     });
 
@@ -137,14 +178,14 @@ export default function InboxScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingHorizontal: 24, gap: 12 }}
             >
-              {MAILBOXES.map((item) => {
+              {mailboxes.map((item) => {
                 const isActive = item === mailbox;
                 return (
                   <TouchableOpacity
                     key={item.name}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isActive }}
-                    onPress={() => setMailbox(item)}
+                    onPress={() => setSelected(item)}
                     className={`flex-row items-center px-4 py-2.5 rounded-full border ${
                       isActive ? 'bg-[#0B69FF] border-[#0B69FF]' : 'bg-white border-gray-200'
                     }`}
@@ -161,40 +202,14 @@ export default function InboxScreen() {
         </>
       )}
 
-      {messages.isPending ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#0B69FF" />
-        </View>
-      ) : messages.isError && sections.length === 0 ? (
-        <ErrorView message="Could not load your email." onRetry={() => messages.refetch()} />
+      <SyncBanner />
+
+      {search ? (
+        <SearchResults key={search} text={search} />
+      ) : mailbox === OUTBOX ? (
+        <OutboxList items={outbox} />
       ) : (
-        <SectionList
-          className="flex-1"
-          sections={sections}
-          keyExtractor={(message) => message.id}
-          renderItem={({ item }) => <InboxItem message={item} />}
-          renderSectionHeader={({ section }) => (
-            <Text className="px-6 pt-5 pb-2 text-xs font-bold text-gray-500 uppercase tracking-wider">
-              {section.title}
-            </Text>
-          )}
-          stickySectionHeadersEnabled={false}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} />}
-          onEndReached={() => {
-            if (messages.hasNextPage && !messages.isFetchingNextPage) messages.fetchNextPage();
-          }}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={
-            messages.isFetchingNextPage ? <ActivityIndicator className="py-6" color="#0B69FF" /> : null
-          }
-          ListEmptyComponent={
-            <Text className="py-20 text-center text-lg font-semibold text-gray-500">
-              {search ? 'No email matches your search.' : 'Nothing here.'}
-            </Text>
-          }
-          contentContainerStyle={{ paddingBottom: 120 }}
-          showsVerticalScrollIndicator={false}
-        />
+        <MailboxMessages key={mailbox.name} labelIds={mailbox.labelIds} />
       )}
 
       <TouchableOpacity

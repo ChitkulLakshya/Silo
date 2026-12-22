@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.chitkullakshya.zenmail"
+      "package": "com.chitkullakshya.zenmail",
+      "allowBackup": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -27,7 +28,19 @@
       "expo-router",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ]
     ],
     "scheme": "silo"
   }

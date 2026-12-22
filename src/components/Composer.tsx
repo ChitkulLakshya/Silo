@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
 import { isValidEmail, parseAddressList } from '../gmail/address';
 import { Draft } from '../gmail/compose';
-import { useSendMessage } from '../hooks/useGmail';
+import { useOutboxActions } from '../hooks/useMail';
 import { confirm } from '../utils/notify';
 import { IconButton } from './IconButton';
 
 interface ComposerProps {
   initialDraft: Draft;
   from: string;
+  /** Set when this changes a message already in the Outbox. */
+  editedId?: number;
   /** Forwards are plain text, so say when the original's files are left behind. */
   omitsAttachments: boolean;
   onClose: () => void;
@@ -21,23 +23,21 @@ function findProblem(draft: Draft): string | null {
   return invalid ? `“${invalid.email}” is not a valid email address.` : null;
 }
 
-export function Composer({ initialDraft, from, omitsAttachments, onClose }: ComposerProps) {
-  // Refetching the original must not reset what the user has typed, so keep the first draft.
+export function Composer({ initialDraft, from, editedId, omitsAttachments, onClose }: ComposerProps) {
+  // An update to the original must not reset what the user has typed, so keep the first draft.
   const [original] = useState(initialDraft);
   const [draft, setDraft] = useState(original);
   const [problem, setProblem] = useState<string | null>(null);
-  const { mutate: send, isPending } = useSendMessage();
+  const { send } = useOutboxActions();
 
   const update = (change: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...change }));
     setProblem(null);
   };
 
+  // Saved to the Outbox first, so it is safe to leave even without a connection.
   const deliver = () =>
-    send(draft, {
-      onSuccess: onClose,
-      onError: () => setProblem('Could not send. Your message is still here, so please try again.'),
-    });
+    send(draft, editedId).then(onClose, () => setProblem('Could not save this email. Please try again.'));
 
   const handleSend = () => {
     const found = findProblem(draft);
@@ -49,8 +49,12 @@ export function Composer({ initialDraft, from, omitsAttachments, onClose }: Comp
   const handleClose = () => {
     const isEdited =
       draft.to !== original.to || draft.subject !== original.subject || draft.body !== original.body;
-    if (isEdited) confirm('Discard this email?', 'It has not been sent and will be lost.', 'Discard', onClose);
-    else onClose();
+    if (isEdited) {
+      const message = editedId ? 'The email stays in your Outbox, unsent.' : 'It has not been sent and will be lost.';
+      confirm(editedId ? 'Discard changes?' : 'Discard this email?', message, 'Discard', onClose);
+    } else {
+      onClose();
+    }
   };
 
   return (
@@ -60,11 +64,7 @@ export function Composer({ initialDraft, from, omitsAttachments, onClose }: Comp
         <Text accessibilityRole="header" className="text-lg font-black text-gray-900">
           Compose
         </Text>
-        {isPending ? (
-          <ActivityIndicator className="w-11 h-11" color="#0B69FF" />
-        ) : (
-          <IconButton icon="send" label="Send" color="#0B69FF" onPress={handleSend} />
-        )}
+        <IconButton icon="send" label="Send" color="#0B69FF" onPress={handleSend} />
       </View>
 
       {problem && (

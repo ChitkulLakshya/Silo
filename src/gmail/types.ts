@@ -21,7 +21,8 @@ export interface Attachment {
   size: number;
 }
 
-export interface MessageDetail extends MessageSummary {
+/** What a message contains beyond its summary. Never changes once received. */
+export interface MessageBody {
   replyTo: Address[];
   /** RFC 2822 Message-ID, needed to thread a reply. */
   messageId: string;
@@ -30,6 +31,8 @@ export interface MessageDetail extends MessageSummary {
   text: string | null;
   attachments: Attachment[];
 }
+
+export type MessageDetail = MessageSummary & MessageBody;
 
 // The parts of Gmail's REST responses that Silo reads.
 export interface GmailHeader {

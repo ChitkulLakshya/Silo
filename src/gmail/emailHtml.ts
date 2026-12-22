@@ -1,5 +1,5 @@
 import { escapeHtml } from './text';
-import { MessageDetail } from './types';
+import { MessageBody } from './types';
 
 const REMOTE_CONTENT = /(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
 
@@ -13,7 +13,7 @@ export const hasRemoteImages = (html: string | null): boolean => html !== null &
  * sender it was read. Images load only once the user asks for them.
  */
 export function buildEmailDocument(
-  message: Pick<MessageDetail, 'html' | 'text'>,
+  message: Pick<MessageBody, 'html' | 'text'>,
   { allowRemoteImages, linkTarget }: { allowRemoteImages: boolean; linkTarget?: '_blank' },
 ): string {
   const policy = [

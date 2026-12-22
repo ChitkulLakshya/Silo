@@ -13,29 +13,55 @@ for Gmail access only, so your work mail stays separate from Drive, Photos and e
 - Inbox, Starred, Sent, Promotions and Social, grouped by day, with the real unread count
 - Search across all mail
 - Read, reply (kept in the same conversation), forward, star, archive and delete
-- Changes appear instantly and are corrected if Gmail refuses them
+- **Works offline.** The inbox opens from the device, with the newest 30 messages saved in full. Archive, star,
+  delete, reply and send without a connection; it all reaches Gmail when you are back online
 
 ## Privacy and security
 
-- **Silo stores no credentials.** Google's own SDK keeps the refresh token; Silo holds only the short-lived
-  access token, in memory
+- **Saved mail is encrypted** (SQLCipher), with a random key kept in the iOS Keychain or Android Keystore, and is
+  left out of Android backups
+- **Silo stores no Google credentials.** Google's own SDK keeps the refresh token; Silo holds only the
+  short-lived access token, in memory
 - **Email content is treated as hostile.** Messages render with scripting off and behind a content security
   policy that blocks scripts, frames, forms and every network request
 - **Tracking pixels are blocked.** Remote images load only when you ask for them
 - **Senders cannot borrow a brand.** Avatars are initials, and the real address is always shown
-- **Signing out clears** all cached mail
+- **Signing out erases** all saved mail, and so does signing in with a different account
 
 ## Known limitations
 
-- Needs a connection; offline support is next on the roadmap
+- Syncs while the app is open, not in the background, and has no notifications
+- Saved mail is not trimmed over time; signing out clears it
 - Attachments are listed but cannot be opened, and forwards leave them out
 - Images embedded in a message are not shown
 - Messages are written in plain text
-- On web, Google issues no refresh token, so you sign in again after a reload or about an hour
+- On web, Google issues no refresh token, so you sign in again after about an hour, and
+  mail is kept in memory only, so a reload clears it
+
+## How offline works
+
+```text
+Screens  ──read──▶  MailStore (SQLite)  ◀──write──  SyncEngine  ◀──▶  Gmail API
+   └──────change──────────▲
+```
+
+Screens only ever read the on-device database, so they behave the same with or without a connection.
+
+- **A change and its delivery are one transaction.** Archiving updates the message and queues the request to
+  Gmail together, so a crash cannot leave one without the other.
+- **Only differences are downloaded.** Gmail's history API reports what changed since the last sync. If that
+  history has expired, Silo starts over from the first page.
+- **Local changes win until delivered.** Undelivered changes are reapplied on top of whatever Gmail reports, and
+  if Gmail refuses one, the message goes back to its real state.
+- **Email is never sent twice.** If the connection drops after "send", there is no telling whether it worked.
+  Silo sends through a Gmail draft, which Gmail deletes on sending: a retry either sends it or finds it gone.
+
+The tests in `src/__tests__/sync.test.ts` run this SQL against a fake Gmail and cut the connection at each of
+these points.
 
 ## Stack
 
-Expo SDK 57 · React Native 0.86 · React 19 · TypeScript (strict) · Expo Router · TanStack Query ·
+Expo SDK 57 · React Native 0.86 · React 19 · TypeScript (strict) · Expo Router · TanStack Query · SQLite ·
 NativeWind · Google Sign-In · Jest
 
 ## Getting started
@@ -70,8 +96,9 @@ npm run android   # or: npm run ios, npm run web
 app/                 Screens and navigation (Expo Router)
 src/
   auth/              Google sign-in (native and web versions), session state
+  mail/              On-device database and sync engine. No React, unit-tested
   gmail/             API client, MIME parsing and building, safe HTML. No React, unit-tested
-  hooks/             Queries and optimistic mutations
+  hooks/             What screens use to read and change mail
   components/        Shared UI
   utils/             Dates, dialogs
 ```
@@ -89,7 +116,7 @@ web bundles.
 
 1. ~~One working app, clean install, CI~~
 2. ~~Token refresh, correct message parsing, real dates and unread counts, reply/forward/search~~
-3. Offline-first: SQLite as the source of truth, incremental sync, queued offline actions
+3. ~~Offline-first: SQLite as the source of truth, incremental sync, queued offline actions~~
 4. Component and end-to-end tests
 5. Demo mode with sample data, dark mode, accessibility
 

@@ -3,24 +3,38 @@ import { Stack } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '../src/auth/AuthContext';
-import { isRetryable } from '../src/gmail/client';
+import { ErrorView } from '../src/components/ErrorView';
 
+// Queries read the on-device database, so they must run without a connection, and what they
+// return is current until the database reports a change.
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: (failures, error) => failures < 3 && isRetryable(error) },
+    queries: { networkMode: 'always', staleTime: Infinity, retry: false },
+    mutations: { networkMode: 'always' },
   },
 });
 
 function RootNavigator() {
-  const { isAuthenticated } = useAuth();
+  const { status, resetStorage } = useAuth();
+
+  if (status === 'loading') return null;
+  if (status === 'broken') {
+    return (
+      <ErrorView
+        message="The mail saved on this device can’t be opened. Erasing it is safe for everything already in Gmail."
+        action="Erase saved mail"
+        onRetry={resetStorage}
+      />
+    );
+  }
 
   // Expo Router moves between these groups by itself when the session changes.
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={isAuthenticated}>
+      <Stack.Protected guard={status === 'signedIn'}>
         <Stack.Screen name="(inbox)" />
       </Stack.Protected>
-      <Stack.Protected guard={!isAuthenticated}>
+      <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="login" />
       </Stack.Protected>
     </Stack>

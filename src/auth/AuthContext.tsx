@@ -1,55 +1,119 @@
-import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createGmailClient, GmailClient } from '../gmail/client';
+import { createGmailClient } from '../gmail/client';
+import { openDatabase, resetDatabase } from '../mail/database';
+import { MailStore } from '../mail/store';
+import { SyncEngine } from '../mail/sync';
+import { notify } from '../utils/notify';
 import { googleAuth } from './google';
 
+/** Everything the signed-in screens work with. A new one is made for every sign-in. */
+interface MailSession {
+  store: MailStore;
+  sync: SyncEngine;
+}
+
 interface AuthContextValue {
-  isAuthenticated: boolean;
+  /** 'broken' means the mail saved on this device cannot be opened. */
+  status: 'loading' | 'broken' | 'signedOut' | 'signedIn';
+  session: MailSession | null;
   isConfigured: boolean;
   /** Why the last session ended, when it was not the user's choice. */
   notice: string | null;
-  gmail: GmailClient;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** Erases mail that cannot be opened and starts again. */
+  resetStorage: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const [isAuthenticated, setIsAuthenticated] = useState(googleAuth.hasSession);
+  const [store, setStore] = useState<MailStore | null>(null);
+  const [isBroken, setIsBroken] = useState(false);
+  const [session, setSession] = useState<MailSession | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const activeSession = useRef<MailSession | null>(null);
 
-  const endSession = useCallback(
-    async (reason: string | null) => {
-      setIsAuthenticated(false);
-      setNotice(reason);
-      // The next account must never see this one's mail.
-      await queryClient.cancelQueries();
-      queryClient.clear();
-      await googleAuth.signOut();
+  const leaveSession = useCallback(() => {
+    activeSession.current?.sync.stop();
+    activeSession.current = null;
+    setSession(null);
+    queryClient.clear();
+  }, [queryClient]);
+
+  /** Mail and unsent changes stay, encrypted, for when the same account signs in again. */
+  const expireSession = useCallback(() => {
+    if (!activeSession.current) return;
+    leaveSession();
+    setNotice('Your session ended. Please sign in again.');
+    googleAuth.signOut().catch(console.warn);
+  }, [leaveSession]);
+
+  const startSession = useCallback(
+    (openStore: MailStore) => {
+      const started = {
+        store: openStore,
+        sync: new SyncEngine(createGmailClient(googleAuth, expireSession), openStore, (message) =>
+          notify('Something went wrong', message),
+        ),
+      };
+      activeSession.current = started;
+      setSession(started);
     },
-    [queryClient],
+    [expireSession],
   );
 
-  const gmail = useMemo(
+  const openStorage = useCallback(
     () =>
-      createGmailClient(googleAuth, () => {
-        endSession('Your session ended. Please sign in again.').catch(console.warn);
-      }),
-    [endSession],
+      openDatabase()
+        .then(MailStore.open)
+        .then((opened) => {
+          // No network needed, so saved mail is available offline straight away.
+          if (googleAuth.hasSession()) startSession(opened);
+          setStore(opened);
+        })
+        .catch((error) => {
+          console.warn('Could not open saved mail', error);
+          setIsBroken(true);
+        }),
+    [startSession],
   );
+
+  useEffect(() => {
+    openStorage();
+  }, [openStorage]);
+
+  const resetStorage = useCallback(async () => {
+    await resetDatabase();
+    setIsBroken(false);
+    await openStorage();
+  }, [openStorage]);
 
   const signIn = useCallback(async () => {
     setNotice(null);
-    if (await googleAuth.signIn()) setIsAuthenticated(true);
-  }, []);
+    if (!store || !(await googleAuth.signIn())) return;
+    try {
+      // Before anything is shown: this erases saved mail that belongs to a different account.
+      const { emailAddress } = await createGmailClient(googleAuth, () => {}).getProfile();
+      await store.setAccount(emailAddress);
+    } catch (error) {
+      await googleAuth.signOut();
+      throw error;
+    }
+    startSession(store);
+  }, [store, startSession]);
 
-  const signOut = useCallback(() => endSession(null), [endSession]);
+  const signOut = useCallback(async () => {
+    leaveSession();
+    await Promise.all([store?.erase(), googleAuth.signOut()]);
+  }, [leaveSession, store]);
 
+  const status = isBroken ? 'broken' : !store ? 'loading' : session ? 'signedIn' : 'signedOut';
   const value = useMemo(
-    () => ({ isAuthenticated, isConfigured: googleAuth.isConfigured, notice, gmail, signIn, signOut }),
-    [isAuthenticated, notice, gmail, signIn, signOut],
+    () => ({ status, session, isConfigured: googleAuth.isConfigured, notice, signIn, signOut, resetStorage }) as const,
+    [status, session, notice, signIn, signOut, resetStorage],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -59,4 +123,14 @@ export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within an AuthProvider');
   return context;
+}
+
+/** For screens that exist only while signed in. */
+export function useMailSession(): MailSession {
+  const { session } = useAuth();
+  // During sign-out a screen can render once more before it is removed; it keeps its last session.
+  const [initial] = useState(session);
+  const current = session ?? initial;
+  if (!current) throw new Error('useMailSession must be used on a signed-in screen');
+  return current;
 }
