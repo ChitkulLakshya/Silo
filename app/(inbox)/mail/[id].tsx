@@ -1,198 +1,142 @@
-import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator, Text, TouchableOpacity, Image, Alert } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { WebView } from 'react-native-webview';
-import { useAuth } from '../../../src/context/AuthContext';
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { useArchiveEmail } from '../../../src/hooks/useGmail';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
+import { Avatar } from '../../../src/components/Avatar';
+import { EmailBody } from '../../../src/components/EmailBody';
+import { ErrorView } from '../../../src/components/ErrorView';
+import { IconButton } from '../../../src/components/IconButton';
+import { displayName } from '../../../src/gmail/address';
+import { hasRemoteImages } from '../../../src/gmail/emailHtml';
+import { isStarred, isUnread } from '../../../src/gmail/labels';
+import { useChangeLabels, useMessage } from '../../../src/hooks/useGmail';
 
 export default function MailScreen() {
-  const { id } = useLocalSearchParams();
-  const { accessToken } = useAuth();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { mutate: archiveEmail } = useArchiveEmail();
-  
-  const [htmlContent, setHtmlContent] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [sender, setSender] = useState('');
-  const [recipient, setRecipient] = useState('');
-  const [subject, setSubject] = useState('');
-  const [isStarred, setIsStarred] = useState(false);
+  const { data: message, isPending, refetch } = useMessage(id);
+  const { mutate: changeLabels } = useChangeLabels();
+  const [showImages, setShowImages] = useState(false);
 
+  // Once per visit: if Gmail refuses, retrying on every render would not help.
+  const markedRead = useRef(false);
+  const needsMarking = message ? isUnread(message) : false;
   useEffect(() => {
-    async function fetchEmailBody() {
-      try {
-        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        const data = await res.json();
-        
-        // Parse headers
-        const headers = data.payload?.headers || [];
-        const getHeader = (name: string) => {
-          const header = headers.find((h: any) => h.name.toLowerCase() === name.toLowerCase());
-          return header ? header.value : '';
-        };
+    if (!needsMarking || markedRead.current) return;
+    markedRead.current = true;
+    changeLabels({ id, remove: ['UNREAD'] });
+  }, [needsMarking, id, changeLabels]);
 
-        const parsedSender = getHeader('From');
-        const parsedRecipient = getHeader('To');
-        const parsedSubject = getHeader('Subject');
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-        setSender(parsedSender);
-        setRecipient(parsedRecipient);
-        setSubject(parsedSubject);
-        
-        let bodyPart = data.payload?.parts?.find((part: any) => part.mimeType === 'text/html');
-        if (!bodyPart) {
-          bodyPart = data.payload?.parts?.find((part: any) => part.mimeType === 'text/plain');
-        }
-        
-        let rawBody = bodyPart?.body?.data || '';
-        rawBody = rawBody.replace(/-/g, '+').replace(/_/g, '/');
-        const decoded = atob(rawBody);
-
-        const wrappedHtml = `
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-              <style>
-                body { font-family: -apple-system, sans-serif; padding: 16px; margin: 0; color: #374151; font-size: 15px; line-height: 1.6; }
-                img { max-width: 100%; height: auto; border-radius: 8px; }
-                a { color: #0B69FF; text-decoration: none; font-weight: 600; }
-              </style>
-            </head>
-            <body>
-              ${decoded}
-            </body>
-          </html>
-        `;
-        
-        setHtmlContent(wrappedHtml);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    
-    if (id && accessToken) {
-      fetchEmailBody();
-    }
-  }, [id, accessToken]);
-
-  const handleArchive = () => {
-    archiveEmail(id as string, {
-      onSuccess: () => {
-        Alert.alert('Success', 'Email archived successfully.');
-        router.back();
-      },
-      onError: () => {
-        Alert.alert('Error', 'Failed to archive email.');
-      }
-    });
+  const archive = () => {
+    changeLabels({ id, remove: ['INBOX'], action: 'archive this email' });
+    goBack();
   };
+  const trash = () => {
+    changeLabels({ id, add: ['TRASH'], remove: ['INBOX'], action: 'delete this email' });
+    goBack();
+  };
+  const starred = message ? isStarred(message) : false;
+  const toggleStar = () =>
+    changeLabels({ id, [starred ? 'remove' : 'add']: ['STARRED'], action: 'update the star' });
 
-  if (loading) {
-    return (
-      <View className="flex-1 items-center justify-center bg-[#F8F9FA]">
-        <ActivityIndicator size="large" color="#0B69FF" />
-      </View>
-    );
-  }
-
-  // Muted sender display format
-  const cleanSenderName = sender.split('<')[0].trim();
+  const compose = (mode: 'reply' | 'forward') => router.push({ pathname: '/compose', params: { mode, id } });
 
   return (
-    <View className="flex-1 bg-white">
-      {/* Detail Header Actions */}
-      <View className="px-6 pt-14 pb-4 flex-row justify-between items-center bg-white border-b border-gray-50">
-        <TouchableOpacity 
-          onPress={() => router.back()} 
-          className="w-10 h-10 items-center justify-center rounded-full bg-gray-50"
-        >
-          <Feather name="x" size={20} color="#1A1C1E" />
-        </TouchableOpacity>
-        
-        <View className="flex-row items-center gap-4">
-          <TouchableOpacity 
-            onPress={handleArchive}
-            className="w-10 h-10 items-center justify-center rounded-full bg-gray-50"
-          >
-            <Feather name="trash-2" size={18} color="#6C737F" />
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={handleArchive}
-            className="w-10 h-10 items-center justify-center rounded-full bg-gray-50"
-          >
-            <Feather name="archive" size={18} color="#6C737F" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Sender Details Header Card */}
-      <View className="px-6 py-4 flex-row justify-between items-center bg-white">
-        <View className="flex-row items-center">
-          <Image 
-            source={{ uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' }} 
-            className="w-10 h-10 rounded-full"
-          />
-          <View className="ml-3">
-            <Text className="text-gray-900 font-bold text-base">{cleanSenderName}</Text>
-            <Text className="text-gray-400 text-xs font-semibold" numberOfLines={1}>
-              To: {recipient.split('<')[0].trim() || recipient}
-            </Text>
-          </View>
-        </View>
-
-        <TouchableOpacity 
-          onPress={() => setIsStarred(!isStarred)}
-          className={`w-10 h-10 items-center justify-center rounded-full ${isStarred ? 'bg-[#FF9F0A]/10' : 'bg-gray-50'}`}
-        >
-          <Ionicons 
-            name={isStarred ? "star" : "star-outline"} 
-            size={18} 
-            color={isStarred ? "#FF9F0A" : "#6C737F"} 
-          />
-        </TouchableOpacity>
-      </View>
-
-      {/* Main Subject Block */}
-      <View className="px-6 pb-2">
-        <Text className="text-2xl font-black text-gray-900 leading-tight">
-          {subject || 'Design Meetup'}
-        </Text>
-      </View>
-
-      {/* Email Body Content */}
-      <View className="flex-1 bg-white">
-        {htmlContent ? (
-          <WebView 
-            source={{ html: htmlContent }} 
-            originWhitelist={['*']}
-            style={{ flex: 1, backgroundColor: '#FFFFFF' }}
-            showsVerticalScrollIndicator={false}
-          />
-        ) : (
-          <View className="flex-1 items-center justify-center">
-            <Text className="text-gray-400 font-semibold">Could not load email body.</Text>
+    <SafeAreaView className="flex-1 bg-white">
+      <View className="px-6 py-3 flex-row justify-between items-center border-b border-gray-100">
+        <IconButton icon="arrow-back" label="Back" onPress={goBack} />
+        {message && (
+          <View className="flex-row items-center gap-3">
+            <IconButton
+              icon={starred ? 'star' : 'star-outline'}
+              label={starred ? 'Remove star' : 'Add star'}
+              color={starred ? '#D97706' : undefined}
+              onPress={toggleStar}
+            />
+            {message.labelIds.includes('INBOX') && (
+              <IconButton icon="archive-outline" label="Archive" onPress={archive} />
+            )}
+            <IconButton icon="trash-outline" label="Move to trash" onPress={trash} />
           </View>
         )}
       </View>
 
-      {/* Reply / Forward Footer capsule buttons matching the design */}
-      <View className="flex-row items-center gap-4 px-6 py-5 border-t border-gray-50 bg-white">
-        <TouchableOpacity className="flex-1 bg-gray-50 border border-gray-100 py-3.5 rounded-full flex-row items-center justify-center">
-          <Feather name="corner-up-left" size={16} color="#6C737F" className="mr-2" />
-          <Text className="text-gray-600 font-bold text-sm">Reply</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity className="flex-1 bg-gray-50 border border-gray-100 py-3.5 rounded-full flex-row items-center justify-center">
-          <Feather name="corner-up-right" size={16} color="#6C737F" className="mr-2" />
-          <Text className="text-gray-600 font-bold text-sm">Forward</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+      {isPending ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator size="large" color="#0B69FF" />
+        </View>
+      ) : !message ? (
+        <ErrorView message="Could not load this email." onRetry={() => refetch()} />
+      ) : (
+        <>
+          <View className="px-6 pt-4 pb-3">
+            <Text accessibilityRole="header" className="text-xl font-black text-gray-900 mb-4">
+              {message.subject || '(no subject)'}
+            </Text>
+            <View className="flex-row items-center">
+              <Avatar name={displayName(message.from)} />
+              <View className="ml-3 flex-1">
+                <Text className="text-gray-900 font-bold text-base" numberOfLines={1}>
+                  {displayName(message.from)}
+                </Text>
+                {/* The real address, so a made-up display name is easy to spot. */}
+                <Text className="text-gray-500 text-xs" numberOfLines={1}>
+                  {message.from.email}
+                </Text>
+                <Text className="text-gray-500 text-xs" numberOfLines={1}>
+                  To {message.to.map(displayName).join(', ')} · {new Date(message.date).toLocaleString()}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {!showImages && hasRemoteImages(message.html) && (
+            <View className="mx-6 mb-2 px-4 py-2 rounded-xl bg-gray-100 flex-row items-center">
+              <Text className="flex-1 text-gray-600 text-xs">Images are blocked so the sender can’t track you.</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setShowImages(true)} className="p-2">
+                <Text className="text-[#0B69FF] font-bold text-xs">Show images</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {message.attachments.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="flex-grow-0 mb-2"
+              contentContainerStyle={{ paddingHorizontal: 24, gap: 8 }}
+            >
+              {message.attachments.map((attachment, index) => (
+                <View key={index} className="flex-row items-center px-3 py-2 rounded-xl border border-gray-200">
+                  <Feather name="paperclip" size={14} color="#4B5563" />
+                  <Text className="ml-2 text-gray-700 text-xs">{attachment.filename}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          )}
+
+          <View className="flex-1">
+            <EmailBody message={message} allowRemoteImages={showImages} />
+          </View>
+
+          <View className="flex-row gap-4 px-6 py-4 border-t border-gray-100">
+            {(['reply', 'forward'] as const).map((mode) => (
+              <TouchableOpacity
+                key={mode}
+                accessibilityRole="button"
+                onPress={() => compose(mode)}
+                className="flex-1 bg-gray-50 border border-gray-200 py-3.5 rounded-full flex-row items-center justify-center"
+              >
+                <Feather name={mode === 'reply' ? 'corner-up-left' : 'corner-up-right'} size={16} color="#4B5563" />
+                <Text className="ml-2 text-gray-700 font-bold text-sm">{mode === 'reply' ? 'Reply' : 'Forward'}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
+    </SafeAreaView>
   );
 }

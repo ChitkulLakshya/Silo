@@ -27,12 +27,8 @@
       "expo-router",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-secure-store",
       "expo-font"
     ],
-    "scheme": [
-      "silo",
-      "com.chitkullakshya.zenmail"
-    ]
+    "scheme": "silo"
   }
 }

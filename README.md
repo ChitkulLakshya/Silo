@@ -9,24 +9,34 @@ for Gmail access only, so your work mail stays separate from Drive, Photos and e
 
 ## What it does today
 
-- Sign in with Google (Gmail access plus basic profile only); the token is kept in the iOS Keychain or Android Keystore
-- Browse the inbox with infinite scrolling
-- Open a message
-- Swipe to archive, with an optimistic update that rolls back on failure
-- Compose and send plain-text email
+- Sign in with Google; expired access tokens refresh by themselves on Android and iOS
+- Inbox, Starred, Sent, Promotions and Social, grouped by day, with the real unread count
+- Search across all mail
+- Read, reply (kept in the same conversation), forward, star, archive and delete
+- Changes appear instantly and are corrected if Gmail refuses them
+
+## Privacy and security
+
+- **Silo stores no credentials.** Google's own SDK keeps the refresh token; Silo holds only the short-lived
+  access token, in memory
+- **Email content is treated as hostile.** Messages render with scripting off and behind a content security
+  policy that blocks scripts, frames, forms and every network request
+- **Tracking pixels are blocked.** Remote images load only when you ask for them
+- **Senders cannot borrow a brand.** Avatars are initials, and the real address is always shown
+- **Signing out clears** all cached mail
 
 ## Known limitations
 
-- Sessions end when Google's access token expires (about an hour); there is no refresh yet
-- Some messages with attachments or non-English text do not display correctly
-- Times in the inbox list are placeholders, and the headline counts loaded messages rather than unread ones
-- Reply, forward, search, star and the category tabs are not connected yet
-- The web build is for development: sign-in lasts until reload, and message bodies need a native build
+- Needs a connection; offline support is next on the roadmap
+- Attachments are listed but cannot be opened, and forwards leave them out
+- Images embedded in a message are not shown
+- Messages are written in plain text
+- On web, Google issues no refresh token, so you sign in again after a reload or about an hour
 
 ## Stack
 
 Expo SDK 57 · React Native 0.86 · React 19 · TypeScript (strict) · Expo Router · TanStack Query ·
-NativeWind · expo-secure-store
+NativeWind · Google Sign-In · Jest
 
 ## Getting started
 
@@ -39,9 +49,16 @@ npm install
 cp .env.example .env
 ```
 
-Fill in `.env` with OAuth client IDs from the [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
-Enable the Gmail API for the project and add your account as a test user on the consent screen. The
-app identifier for both platforms is `com.chitkullakshya.zenmail`.
+In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
+
+1. Enable the Gmail API, and add your account as a test user on the consent screen.
+2. Create an OAuth client for each platform you want to run:
+   - **Android:** package `com.chitkullakshya.zenmail` and your signing certificate's SHA-1. Nothing goes in `.env`.
+   - **iOS:** bundle ID `com.chitkullakshya.zenmail`. Put the client ID in `.env`.
+   - **Web:** add `http://localhost:8081` as an authorized JavaScript origin and redirect URI. Put the client
+     ID in `.env`.
+
+Google Sign-In uses native code, so Silo runs in a development build rather than Expo Go:
 
 ```bash
 npm run android   # or: npm run ios, npm run web
@@ -51,15 +68,12 @@ npm run android   # or: npm run ios, npm run web
 
 ```text
 app/                 Screens and navigation (Expo Router)
-  _layout.tsx        Providers, and the signed-in / signed-out split
-  login.tsx          Sign-in
-  (inbox)/           Signed-in screens: inbox list, message view, composer
 src/
-  components/        Login screen, inbox row, composer
-  config/            Google OAuth settings
-  context/           Session state
-  hooks/             Gmail queries and mutations
-  utils/             Gmail parsing, token storage
+  auth/              Google sign-in (native and web versions), session state
+  gmail/             API client, MIME parsing and building, safe HTML. No React, unit-tested
+  hooks/             Queries and optimistic mutations
+  components/        Shared UI
+  utils/             Dates, dialogs
 ```
 
 ## Checks
@@ -68,15 +82,15 @@ src/
 npm run check
 ```
 
-This runs the type-check and linter. CI runs both on every pull request and also builds the Android and
+This runs the type-check, linter and unit tests. CI runs all three on every pull request and also builds the Android and
 web bundles.
 
 ## Roadmap
 
 1. ~~One working app, clean install, CI~~
-2. Token refresh, correct message parsing, real dates and unread counts, reply/forward/search
+2. ~~Token refresh, correct message parsing, real dates and unread counts, reply/forward/search~~
 3. Offline-first: SQLite as the source of truth, incremental sync, queued offline actions
-4. Unit and end-to-end tests
+4. Component and end-to-end tests
 5. Demo mode with sample data, dark mode, accessibility
 
 ## License

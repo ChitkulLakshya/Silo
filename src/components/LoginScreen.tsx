@@ -1,38 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { View, Text, TouchableOpacity, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as WebBrowser from 'expo-web-browser';
-import * as Google from 'expo-auth-session/providers/google';
-import { GMAIL_SCOPES, googleClientIds, isGoogleConfigured } from '../config/google';
+import { useAuth } from '../auth/AuthContext';
 
-WebBrowser.maybeCompleteAuthSession();
+const NOT_CONFIGURED =
+  'Google sign-in is not set up in this build. Add your client ID to .env (see .env.example) and rebuild.';
 
-interface LoginScreenProps {
-  onLogin: (accessToken: string) => Promise<void>;
-}
+export function LoginScreen() {
+  const { signIn, isConfigured, notice } = useAuth();
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-export function LoginScreen({ onLogin }: LoginScreenProps) {
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    ...googleClientIds,
-    scopes: GMAIL_SCOPES,
-  });
-  const [saveFailed, setSaveFailed] = useState(false);
+  const handleSignIn = async () => {
+    setError(null);
+    setIsSigningIn(true);
+    try {
+      await signIn();
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
 
-  useEffect(() => {
-    const token = response?.type === 'success' ? response.authentication?.accessToken : null;
-    if (token) onLogin(token).catch(() => setSaveFailed(true));
-  }, [response, onLogin]);
-
-  let message: string | null = null;
-  if (!isGoogleConfigured) {
-    message =
-      'Google sign-in is not set up in this build. Add your client IDs to .env (see .env.example) and restart.';
-  } else if (saveFailed) {
-    message = 'Could not save your session. Please try again.';
-  } else if (response?.type === 'error') {
-    message = response.error?.message ?? 'Google sign-in failed. Please try again.';
-  }
+  const message = isConfigured ? (error ?? notice) : NOT_CONFIGURED;
 
   return (
     <SafeAreaView className="flex-1 bg-[#F9FAFB]">
@@ -55,11 +47,9 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         <View className="w-full">
           <TouchableOpacity 
             activeOpacity={0.8}
-            onPress={() => {
-              setSaveFailed(false);
-              promptAsync();
-            }}
-            disabled={!request || !isGoogleConfigured}
+            accessibilityRole="button"
+            onPress={handleSignIn}
+            disabled={!isConfigured || isSigningIn}
             className="w-full bg-[#0A56CF] rounded-2xl py-4 flex-row items-center justify-center shadow-lg shadow-blue-500/30 disabled:opacity-50"
           >
             <MaterialCommunityIcons name="google" size={24} color="#ffffff" className="mr-3" />

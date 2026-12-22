@@ -1,22 +1,18 @@
 import '../global.css';
-import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { AuthProvider, useAuth } from '../src/auth/AuthContext';
+import { isRetryable } from '../src/gmail/client';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: (failures, error) => failures < 3 && isRetryable(error) },
+  },
+});
 
 function RootNavigator() {
-  const { isLoading, isAuthenticated } = useAuth();
-
-  if (isLoading) {
-    return (
-      <View className="flex-1 bg-[#F9FAFB] items-center justify-center">
-        <ActivityIndicator size="large" color="#0A56CF" />
-      </View>
-    );
-  }
+  const { isAuthenticated } = useAuth();
 
   // Expo Router moves between these groups by itself when the session changes.
   return (

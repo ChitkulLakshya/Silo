@@ -1,156 +1,106 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, InfiniteData } from '@tanstack/react-query';
-import { parseGmailMessage, ParsedEmail } from '../utils/gmailParser';
-import { useAuth } from '../context/AuthContext';
+import { InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../auth/AuthContext';
+import { MessagePage, MessageQuery } from '../gmail/client';
+import { Draft } from '../gmail/compose';
+import { applyLabelChange, belongsInList, LabelChange } from '../gmail/labels';
+import { MessageDetail } from '../gmail/types';
+import { notify } from '../utils/notify';
 
-export interface EmailsPage {
-  emails: ParsedEmail[];
-  nextPageToken?: string;
-}
-
-const fetchEmailsPage = async (token: string, pageParam: string | undefined): Promise<EmailsPage> => {
-  let url = 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15';
-  if (pageParam) {
-    url += `&pageToken=${pageParam}`;
-  }
-
-  const listRes = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-  
-  if (!listRes.ok) throw new Error('Failed to fetch messages list');
-  const listData = await listRes.json();
-  const messages = listData.messages || [];
-  const nextPageToken = listData.nextPageToken;
-
-  if (messages.length === 0) return { emails: [], nextPageToken };
-
-  const emailPromises = messages.map(async (msg: any) => {
-    const detailRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    const detailData = await detailRes.json();
-    return parseGmailMessage(detailData);
-  });
-
-  const emails = await Promise.all(emailPromises);
-  return { emails, nextPageToken };
-};
-
-export function useEmails() {
-  const { accessToken } = useAuth();
-  
-  return useInfiniteQuery({
-    queryKey: ['emails'],
-    queryFn: ({ pageParam }) => fetchEmailsPage(accessToken!, pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextPageToken,
-    enabled: !!accessToken,
-    staleTime: 1000 * 60 * 5, // Cache for 5 minutes
-  });
-}
-
-const fetchProfile = async (token: string): Promise<{ emailAddress: string }> => {
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error('Failed to fetch profile');
-  return res.json();
+const keys = {
+  profile: ['profile'],
+  unread: ['unread'],
+  lists: ['messages'],
+  list: (query: MessageQuery) => ['messages', query],
+  message: (id: string) => ['message', id],
 };
 
 export function useProfile() {
-  const { accessToken } = useAuth();
+  const { gmail } = useAuth();
+  return useQuery({ queryKey: keys.profile, queryFn: gmail.getProfile, staleTime: Infinity });
+}
 
-  return useQuery({
-    queryKey: ['profile'],
-    queryFn: () => fetchProfile(accessToken!),
-    enabled: !!accessToken,
-    staleTime: Infinity,
+export function useUnreadCount() {
+  const { gmail } = useAuth();
+  return useQuery({ queryKey: keys.unread, queryFn: gmail.getUnreadCount });
+}
+
+export function useMessages(query: MessageQuery) {
+  const { gmail } = useAuth();
+  return useInfiniteQuery({
+    queryKey: keys.list(query),
+    queryFn: ({ pageParam }) => gmail.listMessages(query, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken,
+    staleTime: 60_000,
   });
 }
 
-const archiveEmailRequest = async (emailId: string, token: string) => {
-  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${emailId}/modify`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      removeLabelIds: ['INBOX'],
-    }),
+export function useMessage(id: string | undefined) {
+  const { gmail } = useAuth();
+  return useQuery({
+    queryKey: keys.message(id ?? ''),
+    queryFn: () => gmail.getMessage(id!),
+    enabled: Boolean(id),
+    staleTime: 5 * 60_000,
   });
+}
 
-  if (!res.ok) {
-    throw new Error('Failed to archive email');
-  }
-
-  return res.json();
+type LabelMutation = LabelChange & {
+  id: string;
+  /** Completes "Could not …" when the change fails. Omit to fail quietly. */
+  action?: string;
 };
 
-export function useArchiveEmail() {
-  const { accessToken } = useAuth();
+/** Marks read, stars, archives or trashes. Every cached copy updates at once and is refetched on failure. */
+export function useChangeLabels() {
+  const { gmail } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (emailId: string) => archiveEmailRequest(emailId, accessToken!),
-    onMutate: async (emailId: string) => {
-      await queryClient.cancelQueries({ queryKey: ['emails'] });
-      
-      // Snapshot the previous infinite query data
-      const previousEmails = queryClient.getQueryData<InfiniteData<EmailsPage>>(['emails']);
+    mutationFn: ({ id, add, remove }: LabelMutation) => gmail.changeLabels(id, { add, remove }),
+    onMutate: async ({ id, add, remove }) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: keys.lists }),
+        queryClient.cancelQueries({ queryKey: keys.message(id) }),
+      ]);
 
-      // Optimistically update pages structure in InfiniteQuery data
-      queryClient.setQueryData<InfiniteData<EmailsPage>>(['emails'], (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          pages: old.pages.map((page) => ({
+      queryClient.setQueryData<MessageDetail>(
+        keys.message(id),
+        (message) => message && applyLabelChange(message, { add, remove }),
+      );
+
+      const lists = queryClient.getQueriesData<InfiniteData<MessagePage>>({ queryKey: keys.lists });
+      for (const [queryKey, data] of lists) {
+        if (!data) continue;
+        const { labelIds } = queryKey[1] as MessageQuery;
+        queryClient.setQueryData<InfiniteData<MessagePage>>(queryKey, {
+          ...data,
+          pages: data.pages.map((page) => ({
             ...page,
-            emails: page.emails.filter((email) => email.id !== emailId),
+            messages: page.messages.flatMap((message) => {
+              if (message.id !== id) return [message];
+              const changed = applyLabelChange(message, { add, remove });
+              return belongsInList(changed, labelIds) ? [changed] : [];
+            }),
           })),
-        };
-      });
-
-      return { previousEmails };
-    },
-    onError: (err, emailId, context) => {
-      if (context?.previousEmails) {
-        queryClient.setQueryData(['emails'], context.previousEmails);
+        });
       }
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['emails'] });
+    // Refetching, rather than restoring a snapshot, cannot undo another change made meanwhile.
+    onError: (_error, { id, action }) => {
+      queryClient.invalidateQueries({ queryKey: keys.lists });
+      queryClient.invalidateQueries({ queryKey: keys.message(id) });
+      if (action) notify('Something went wrong', `Could not ${action}. Please try again.`);
     },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.unread }),
   });
 }
 
-const sendEmailRequest = async (rawMessage: string, token: string) => {
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      raw: rawMessage,
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error('Failed to send email');
-  }
-
-  return res.json();
-};
-
-export function useSendEmail() {
-  const { accessToken } = useAuth();
+export function useSendMessage() {
+  const { gmail } = useAuth();
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: (rawMessage: string) => sendEmailRequest(rawMessage, accessToken!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['emails'] });
-    },
+    mutationFn: (draft: Draft) => gmail.send(draft),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.lists }),
   });
 }
