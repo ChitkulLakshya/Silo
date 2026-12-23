@@ -2,7 +2,7 @@ import initSqlJs, { Database } from 'sql.js';
 import { GmailError, NetworkError } from '../gmail/client';
 import { fromSqlJs } from '../mail/sqlJs';
 import { MailStore } from '../mail/store';
-import { SyncEngine } from '../mail/sync';
+import { SessionStoppedError, SyncEngine } from '../mail/sync';
 import { FakeGmail, makeMessage } from './fakeGmail';
 
 const INBOX = ['INBOX'];
@@ -266,6 +266,16 @@ describe('accounts', () => {
     expect(await inboxIds()).toEqual([]);
     expect(await store.getAccount()).toBeNull();
   });
+});
+
+it('does not hand over a file that arrives after signing out', async () => {
+  gmail.after = () => sync.stop();
+  await expect(sync.loadFiles('m0', ['1'])).rejects.toThrow(SessionStoppedError);
+});
+
+it('says so when a message to change is already gone', async () => {
+  expect(await store.changeLabels('gone', { remove: ['INBOX'] }, null)).toBe(false);
+  expect(await store.getLabelChanges()).toEqual([]);
 });
 
 it('searches saved mail by every word, including downloaded bodies', async () => {

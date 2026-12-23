@@ -21,7 +21,7 @@ export function DemoBar({ demo }: { demo: DemoGmail }) {
         accessibilityRole="button"
         onPress={toggle}
         hitSlop={8}
-        className="ml-3 px-3 py-1.5 rounded-full bg-white"
+        className="ml-3 px-3 py-1.5 rounded-full bg-[#FFFFFF]"
       >
         <Text className="text-[#0F2A5F] font-bold text-xs">{isOffline ? 'Go online' : 'Go offline'}</Text>
       </TouchableOpacity>

@@ -1,5 +1,5 @@
 import { ComponentProps, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -10,7 +10,9 @@ import { ErrorView } from '../../src/components/ErrorView';
 import { IconButton } from '../../src/components/IconButton';
 import { MessageList } from '../../src/components/MessageList';
 import { OutboxList } from '../../src/components/OutboxList';
+import { Spinner } from '../../src/components/Spinner';
 import { useAccount, useMailbox, useOutbox, useSearch, useSyncStatus, useUnreadCount } from '../../src/hooks/useMail';
+import { useColors } from '../../src/theme/useColors';
 import { confirm } from '../../src/utils/notify';
 
 interface Mailbox {
@@ -44,14 +46,6 @@ function unreadHeadline(count: number | null): string {
   return `${count.toLocaleString()} unread ${count === 1 ? 'email' : 'emails'}`;
 }
 
-function Spinner() {
-  return (
-    <View className="flex-1 items-center justify-center">
-      <ActivityIndicator size="large" color="#0B69FF" />
-    </View>
-  );
-}
-
 function MailboxMessages({ labelIds }: { labelIds: string[] }) {
   const mailbox = useMailbox(labelIds);
   if (mailbox.isLoading) return <Spinner />;
@@ -74,7 +68,7 @@ function SearchResults({ text }: { text: string }) {
   return (
     <>
       {isLocalOnly && (
-        <Text className="px-6 pb-2 text-xs text-gray-600">Gmail can’t be reached. Showing matches in saved mail.</Text>
+        <Text className="px-6 pb-2 text-xs text-muted">Gmail can’t be reached. Showing matches in saved mail.</Text>
       )}
       <MessageList
         messages={messages}
@@ -90,7 +84,7 @@ function SyncBanner() {
   const { problem } = useSyncStatus();
   if (!problem) return null;
   return (
-    <Text accessibilityRole="alert" className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-100 text-amber-900 text-xs">
+    <Text accessibilityRole="alert" className="mx-6 mb-2 px-4 py-2 rounded-xl bg-warning-soft text-warning text-xs">
       {problem === 'offline'
         ? 'You’re offline. Showing saved mail; changes will be sent when you reconnect.'
         : 'Couldn’t sync with Gmail. Silo will keep trying.'}
@@ -100,6 +94,7 @@ function SyncBanner() {
 
 export default function InboxScreen() {
   const router = useRouter();
+  const colors = useColors();
   const { signOut } = useAuth();
   const { demo } = useMailSession();
   const email = useAccount();
@@ -134,7 +129,7 @@ export default function InboxScreen() {
   const leaveLabel = demo ? 'Leave demo' : 'Sign out';
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8F9FA]" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-canvas" edges={['top', 'left', 'right']}>
       {demo && <DemoBar demo={demo} />}
       {isSearching ? (
         <View className="px-6 py-4 flex-row items-center gap-3">
@@ -142,13 +137,13 @@ export default function InboxScreen() {
             autoFocus
             accessibilityLabel="Search all mail"
             placeholder="Search all mail"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={colors.muted}
             value={searchText}
             onChangeText={setSearchText}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
-            className="flex-1 h-11 px-4 rounded-full bg-white border border-gray-200 text-gray-900"
+            className="flex-1 h-11 px-4 rounded-full bg-surface border border-line text-ink"
           />
           <IconButton icon="close" label="Close search" onPress={closeSearch} />
         </View>
@@ -162,10 +157,10 @@ export default function InboxScreen() {
           >
             <Avatar name={email} />
             <View className="ml-3 flex-1">
-              <Text className="text-gray-900 font-bold text-sm" numberOfLines={1}>
+              <Text className="text-ink font-bold text-sm" numberOfLines={1}>
                 {email}
               </Text>
-              <Text className="text-gray-500 text-xs font-semibold">{leaveLabel}</Text>
+              <Text className="text-muted text-xs font-semibold">{leaveLabel}</Text>
             </View>
           </TouchableOpacity>
           <IconButton icon="search" label="Search" onPress={() => setIsSearching(true)} />
@@ -174,7 +169,7 @@ export default function InboxScreen() {
 
       {!isSearching && (
         <>
-          <Text accessibilityRole="header" className="px-6 py-4 text-3xl font-extrabold text-gray-900">
+          <Text accessibilityRole="header" className="px-6 py-4 text-3xl font-extrabold text-ink">
             {mailbox.name === 'Inbox' ? unreadHeadline(unreadCount) : mailbox.name}
           </Text>
           <View className="py-2">
@@ -192,11 +187,11 @@ export default function InboxScreen() {
                     accessibilityState={{ selected: isActive }}
                     onPress={() => setSelected(item)}
                     className={`flex-row items-center px-4 py-2.5 rounded-full border ${
-                      isActive ? 'bg-[#0B69FF] border-[#0B69FF]' : 'bg-white border-gray-200'
+                      isActive ? 'bg-accent border-accent' : 'bg-surface border-line'
                     }`}
                   >
-                    <Ionicons name={item.icon} size={16} color={isActive ? '#FFFFFF' : '#4B5563'} />
-                    <Text className={`ml-2 font-bold text-sm ${isActive ? 'text-white' : 'text-gray-600'}`}>
+                    <Ionicons name={item.icon} size={16} color={isActive ? colors['on-accent'] : colors.muted} />
+                    <Text className={`ml-2 font-bold text-sm ${isActive ? 'text-on-accent' : 'text-muted'}`}>
                       {item.name}
                     </Text>
                   </TouchableOpacity>
@@ -220,11 +215,11 @@ export default function InboxScreen() {
       <TouchableOpacity
         activeOpacity={0.8}
         accessibilityRole="button"
-        className="absolute bottom-8 right-6 bg-[#0F766E] px-5 py-3.5 rounded-2xl flex-row items-center shadow-lg"
+        className="absolute bottom-8 right-6 bg-action px-5 py-3.5 rounded-2xl flex-row items-center shadow-lg"
         onPress={() => router.push('/compose')}
       >
-        <Feather name="plus" size={18} color="#FFFFFF" />
-        <Text className="ml-1.5 text-white font-extrabold text-sm">Compose</Text>
+        <Feather name="plus" size={18} color={colors['on-action']} />
+        <Text className="ml-1.5 text-on-action font-extrabold text-sm">Compose</Text>
       </TouchableOpacity>
     </SafeAreaView>
   );

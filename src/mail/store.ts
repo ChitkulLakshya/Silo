@@ -47,6 +47,8 @@ const MIGRATIONS = [
 
   CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
   `,
+  // Bodies saved before attachments could be opened do not say where their files are. They download again.
+  'UPDATE messages SET body = NULL',
 ];
 
 export interface PendingLabelChange {
@@ -366,12 +368,13 @@ export class MailStore {
 
   // --- Changes waiting for Gmail
 
-  changeLabels(messageId: string, change: LabelChange, action: string | null) {
+  /** Resolves false if the message is no longer here. */
+  changeLabels(messageId: string, change: LabelChange, action: string | null): Promise<boolean> {
     return this.write(async () => {
       const [row] = await this.db.all<MessageRow>(`SELECT ${SUMMARY_COLUMNS} FROM messages m WHERE m.id = ?`, [
         messageId,
       ]);
-      if (!row) return;
+      if (!row) return false;
       const before = toSummary(row);
       const after = applyLabelChange(before, change);
       await this.putLabels(messageId, after.labelIds);
@@ -384,6 +387,7 @@ export class MailStore {
       const unread = await this.getUnreadCount();
       const difference = Number(isUnreadInInbox(after)) - Number(isUnreadInInbox(before));
       if (unread !== null) await this.setMeta('unread', String(Math.max(0, unread + difference)));
+      return true;
     });
   }
 

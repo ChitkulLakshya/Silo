@@ -16,7 +16,7 @@ export interface SyncStatus {
 }
 
 /** Stops work that belongs to a session that has since ended. */
-class SessionStoppedError extends Error {}
+export class SessionStoppedError extends Error {}
 
 const isNotFound = (error: unknown) => error instanceof GmailError && error.status === 404;
 
@@ -289,6 +289,13 @@ export class SyncEngine {
     if (!(await this.store.getMessage(id))) await this.store.saveMessages([message.summary]);
     await this.store.saveBody(id, message.body);
     return true;
+  }
+
+  /** Attachments and embedded pictures are not kept on the device. */
+  async loadFiles(messageId: string, partIds: string[]): Promise<Map<string, string>> {
+    const files = await this.gmail.getFiles(messageId, partIds);
+    this.assertRunning(); // a file must not open after signing out
+    return files;
   }
 
   private async downloadBodies() {

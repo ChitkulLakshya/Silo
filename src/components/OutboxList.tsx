@@ -22,23 +22,23 @@ export function OutboxList({ items }: { items: OutboxItem[] }) {
   return (
     <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 120, gap: 8 }}>
       {items.map((item) => (
-        <View key={item.id} className="bg-white p-4 rounded-2xl border border-gray-100">
-          <Text className="text-gray-900 font-bold text-[15px]" numberOfLines={1}>
+        <View key={item.id} className="bg-surface p-4 rounded-2xl border border-line">
+          <Text className="text-ink font-bold text-[15px]" numberOfLines={1}>
             To {item.draft.to}
           </Text>
-          <Text className="text-gray-800 text-[13px] mt-0.5" numberOfLines={1}>
+          <Text className="text-ink text-[13px] mt-0.5" numberOfLines={1}>
             {item.draft.subject || '(no subject)'}
           </Text>
-          <Text className={`text-xs mt-1 ${item.problem ? 'text-red-700' : 'text-gray-500'}`}>
+          <Text className={`text-xs mt-1 ${item.problem ? 'text-danger' : 'text-muted'}`}>
             {item.problem ?? (item.sendAttempted ? 'Checking that it was sent…' : 'Waiting to send')}
           </Text>
           {!item.sendAttempted && (
             <View className="flex-row gap-6 mt-3">
               <TouchableOpacity accessibilityRole="button" onPress={() => edit(item)} hitSlop={8}>
-                <Text className="text-[#0B69FF] font-bold text-sm">Edit</Text>
+                <Text className="text-accent font-bold text-sm">Edit</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" onPress={() => askToDiscard(item)} hitSlop={8}>
-                <Text className="text-red-700 font-bold text-sm">Discard</Text>
+                <Text className="text-danger font-bold text-sm">Discard</Text>
               </TouchableOpacity>
             </View>
           )}

@@ -1,6 +1,6 @@
-import { MessageDetail } from '../gmail/types';
+import { MessageBody } from '../gmail/types';
 
 export interface EmailBodyProps {
-  message: MessageDetail;
+  message: Pick<MessageBody, 'html' | 'text'>;
   allowRemoteImages: boolean;
 }

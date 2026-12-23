@@ -16,7 +16,7 @@ export function Avatar({ name }: { name: string }) {
       className="w-11 h-11 rounded-full items-center justify-center"
       style={{ backgroundColor: COLORS[hash % COLORS.length] }}
     >
-      <Text className="text-gray-800 font-extrabold text-sm">{initials || '?'}</Text>
+      <Text className="text-[#1F2937] font-extrabold text-sm">{initials || '?'}</Text>
     </View>
   );
 }

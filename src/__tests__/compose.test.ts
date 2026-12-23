@@ -16,6 +16,7 @@ const message: MessageDetail = {
   html: null,
   text: 'Line 1\r\nLine 2',
   attachments: [],
+  inlineImages: [],
 };
 
 const decode = (raw: string) => {

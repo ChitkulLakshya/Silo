@@ -1,10 +1,12 @@
 import '../global.css';
 import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '../src/auth/AuthContext';
 import { ErrorView } from '../src/components/ErrorView';
+import { useColors } from '../src/theme/useColors';
 
 // Queries read the on-device database, so they must run without a connection, and what they
 // return is current until the database reports a change.
@@ -20,6 +22,7 @@ const frame = Platform.OS === 'web' ? 'flex-1 w-full max-w-[560px] self-center' 
 
 function RootNavigator() {
   const { status, resetStorage } = useAuth();
+  const colors = useColors();
 
   if (status === 'loading') return null;
   if (status === 'broken') {
@@ -34,7 +37,7 @@ function RootNavigator() {
 
   // Expo Router moves between these groups by itself when the session changes.
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
       <Stack.Protected guard={status === 'signedIn'}>
         <Stack.Screen name="(inbox)" />
       </Stack.Protected>
@@ -50,8 +53,11 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <View className={frame}>
-            <RootNavigator />
+          <StatusBar style="auto" />
+          <View className="flex-1 bg-canvas">
+            <View className={frame}>
+              <RootNavigator />
+            </View>
           </View>
         </AuthProvider>
       </QueryClientProvider>

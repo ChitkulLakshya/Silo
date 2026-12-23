@@ -5,6 +5,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useMailSession } from '../auth/AuthContext';
 import { Draft } from '../gmail/compose';
 import { LabelChange } from '../gmail/labels';
+import { MessageDetail } from '../gmail/types';
 
 const PAGE = 20;
 const SYNC_INTERVAL_MS = 60_000;
@@ -176,16 +177,29 @@ export function useMessage(id: string | undefined) {
   };
 }
 
+/** Pictures placed in the text of a message, by part ID. The text can be read before they arrive. */
+export function useInlineImages(message: MessageDetail | undefined) {
+  const { sync } = useMailSession();
+  const partIds = message?.inlineImages.map((image) => image.partId) ?? [];
+  return useQuery({
+    queryKey: ['inlineImages', message?.id],
+    queryFn: () => sync.loadFiles(message!.id, partIds),
+    enabled: partIds.length > 0,
+  }).data;
+}
+
 /**
  * Marks read, stars, archives or trashes. Saved at once, and delivered now or when next online.
+ * Resolves false if the message is no longer here.
  * `action` completes "Could not ..." if Gmail refuses; leave it out to fail quietly.
  */
 export function useChangeLabels() {
   const { store, sync } = useMailSession();
   return useCallback(
     async (id: string, change: LabelChange, action?: string) => {
-      await store.changeLabels(id, change, action ?? null);
+      const isChanged = await store.changeLabels(id, change, action ?? null);
       sync.sync();
+      return isChanged;
     },
     [store, sync],
   );

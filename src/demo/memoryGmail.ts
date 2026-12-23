@@ -10,6 +10,7 @@ export const textBody = (text: string): MessageBody => ({
   html: null,
   text,
   attachments: [],
+  inlineImages: [],
   replyTo: [],
   messageId: '',
   references: '',
@@ -40,6 +41,7 @@ function readRawMessage(raw: string): { to: Address[]; subject: string; text: st
 export class MemoryGmail {
   readonly messages = new Map<string, MessageSummary>();
   private readonly bodies = new Map<string, MessageBody>();
+  private readonly files = new Map<string, Map<string, string>>();
   protected readonly history: { kind: 'changed' | 'deleted'; id: string }[] = [];
   protected oldestHistory = 0;
   readonly drafts = new Set<string>();
@@ -47,8 +49,9 @@ export class MemoryGmail {
 
   constructor(readonly account: string) {}
 
-  put(message: MessageSummary, body: MessageBody = textBody('')) {
+  put(message: MessageSummary, body: MessageBody = textBody(''), files = new Map<string, string>()) {
     this.messages.set(message.id, message);
+    this.files.set(message.id, files);
     this.bodies.set(message.id, body);
     this.history.push({ kind: 'changed', id: message.id });
   }
@@ -148,6 +151,8 @@ export class MemoryGmail {
         const body = this.bodies.get(id);
         return summary && body ? { summary, body } : null;
       }),
+
+    getFiles: (id) => this.handle('getFiles', () => this.files.get(id) ?? new Map<string, string>()),
 
     changeLabels: (id, change) => this.handle('changeLabels', () => this.changeLabels(id, change)),
 

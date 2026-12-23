@@ -1,10 +1,12 @@
 import { LabelChange } from './labels';
-import { parseBody, parseSummary } from './parse';
+import { findPart, parseBody, parseSummary } from './parse';
 import { GmailMessage, MessageBody, MessageSummary } from './types';
 
 const BASE_URL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const PAGE_SIZE = 20;
 const TIMEOUT_MS = 30_000;
+/** Attachments can be 25 MB. */
+const FILE_TIMEOUT_MS = 180_000;
 
 /** The user has to sign in again; retrying will not help. */
 export class SessionExpiredError extends Error {
@@ -59,12 +61,24 @@ interface HistoryPage {
   nextPageToken?: string;
 }
 
-/** Without a limit, one request that never completes would hold up every later one. */
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+interface Reply {
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+/**
+ * Without a limit, one request that never completes would hold up every later one.
+ * The limit covers the whole reply, since a connection can also stall halfway through it.
+ */
+async function send(url: string, init: RequestInit, timeout: number): Promise<Reply> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    // A rejected token needs no explanation, and must be noticed even if the rest never arrives.
+    const body = response.status === 401 ? '' : await response.text();
+    return { ok: response.ok, status: response.status, body };
   } catch (error) {
     throw new NetworkError('Could not reach Gmail', { cause: error });
   } finally {
@@ -72,13 +86,14 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
-async function toError(response: Response): Promise<GmailError> {
-  const body = await response.json().catch(() => null);
-  return new GmailError(
-    response.status,
-    body?.error?.errors?.[0]?.reason ?? '',
-    body?.error?.message ?? `Gmail request failed (${response.status})`,
-  );
+function toError({ status, body }: Reply): GmailError {
+  let details: { message?: string; errors?: { reason?: string }[] } | undefined;
+  try {
+    details = JSON.parse(body).error;
+  } catch {
+    // Not from the Gmail API itself, so there is nothing more to tell.
+  }
+  return new GmailError(status, details?.errors?.[0]?.reason ?? '', details?.message ?? `Gmail request failed (${status})`);
 }
 
 export function createGmailClient(tokens: TokenSource, onSessionExpired: () => void) {
@@ -91,28 +106,29 @@ export function createGmailClient(tokens: TokenSource, onSessionExpired: () => v
     }
   }
 
-  async function authorizedFetch(path: string, init: RequestInit): Promise<Response> {
-    const send = (token: string) =>
-      fetchWithTimeout(`${BASE_URL}${path}`, {
-        ...init,
-        headers: { ...init.headers, Authorization: `Bearer ${token}` },
-      });
+  async function authorizedFetch(path: string, init: RequestInit, timeout = TIMEOUT_MS): Promise<Reply> {
+    const attempt = (token: string) =>
+      send(
+        `${BASE_URL}${path}`,
+        { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } },
+        timeout,
+      );
 
     const token = await getToken();
-    const response = await send(token);
+    const response = await attempt(token);
     if (response.status !== 401) return response;
 
     await tokens.invalidateToken(token);
-    const retried = await send(await getToken());
+    const retried = await attempt(await getToken());
     if (retried.status === 401) throw new SessionExpiredError('Google rejected the session');
     return retried;
   }
 
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async function request<T>(path: string, init: RequestInit = {}, timeout?: number): Promise<T> {
     try {
-      const response = await authorizedFetch(path, init);
-      if (!response.ok) throw await toError(response);
-      return (await response.json()) as T;
+      const reply = await authorizedFetch(path, init, timeout);
+      if (!reply.ok) throw toError(reply);
+      return JSON.parse(reply.body) as T;
     } catch (error) {
       if (error instanceof SessionExpiredError) onSessionExpired();
       throw error;
@@ -193,10 +209,31 @@ export function createGmailClient(tokens: TokenSource, onSessionExpired: () => v
       return message && { summary: parseSummary(message), body: parseBody(message) };
     },
 
-    async changeLabels(id: string, { add = [], remove = [] }: LabelChange) {
+    async changeLabels(id: string, { add = [], remove = [] }: LabelChange): Promise<void> {
       // Trashing has its own endpoint; it is not a label edit.
-      if (add.includes('TRASH')) return post(`/messages/${id}/trash`);
-      return post(`/messages/${id}/modify`, { addLabelIds: add, removeLabelIds: remove });
+      if (add.includes('TRASH')) {
+        await post(`/messages/${id}/trash`);
+        return;
+      }
+      if (remove.includes('TRASH')) await post(`/messages/${id}/untrash`);
+      const removeLabelIds = remove.filter((label) => label !== 'TRASH');
+      if (add.length + removeLabelIds.length > 0) {
+        await post(`/messages/${id}/modify`, { addLabelIds: add, removeLabelIds });
+      }
+    },
+
+    /** Downloads files from a message as base64url, by part ID. Leaves out any that are missing. */
+    async getFiles(messageId: string, partIds: string[]): Promise<Map<string, string>> {
+      // Gmail's attachment IDs expire, so look them up again each time.
+      const message = await findMessage(messageId, 'format=full');
+      const files = new Map<string, string>();
+      for (const partId of partIds) {
+        const body = findPart(message?.payload, partId)?.body;
+        const path = `/messages/${messageId}/attachments/${body?.attachmentId}`;
+        const file = body?.attachmentId ? await request<{ data?: string }>(path, {}, FILE_TIMEOUT_MS) : body;
+        if (file?.data !== undefined) files.set(partId, file.data);
+      }
+      return files;
     },
 
     async createDraft(raw: string, threadId?: string): Promise<string> {

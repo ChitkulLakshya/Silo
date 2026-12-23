@@ -16,9 +16,18 @@ export interface MessageSummary {
 }
 
 export interface Attachment {
+  /** Where the file sits in the message. Unlike Gmail's attachment IDs, this never changes. */
+  partId: string;
   filename: string;
   mimeType: string;
   size: number;
+}
+
+/** A picture placed in the text by its Content-ID. */
+export interface InlineImage {
+  partId: string;
+  mimeType: string;
+  contentId: string;
 }
 
 /** What a message contains beyond its summary. Never changes once received. */
@@ -30,6 +39,7 @@ export interface MessageBody {
   html: string | null;
   text: string | null;
   attachments: Attachment[];
+  inlineImages: InlineImage[];
 }
 
 export type MessageDetail = MessageSummary & MessageBody;
@@ -41,6 +51,7 @@ export interface GmailHeader {
 }
 
 export interface GmailPart {
+  partId?: string;
   mimeType?: string;
   filename?: string;
   headers?: GmailHeader[];

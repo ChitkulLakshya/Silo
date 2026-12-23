@@ -1,8 +1,10 @@
+export const base64UrlToBase64 = (data: string): string => data.replace(/-/g, '+').replace(/_/g, '/');
+
+export const base64UrlToBytes = (data: string) =>
+  Uint8Array.from(atob(base64UrlToBase64(data)), (char) => char.charCodeAt(0));
+
 /** Decodes base64url data (Gmail's body encoding) as UTF-8. */
-export function decodeBase64Url(data: string): string {
-  const binary = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
-  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-}
+export const decodeBase64Url = (data: string): string => new TextDecoder().decode(base64UrlToBytes(data));
 
 export function encodeBase64Utf8(text: string): string {
   let binary = '';
