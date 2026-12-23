@@ -1,9 +1,17 @@
+import { dark, light } from '../theme/palette';
 import { escapeHtml } from './text';
 import { MessageBody } from './types';
 
 const REMOTE_CONTENT = /(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
 
 export const hasRemoteImages = (html: string | null): boolean => html !== null && REMOTE_CONTENT.test(html);
+
+interface EmailDocumentOptions {
+  allowRemoteImages: boolean;
+  linkTarget?: '_blank';
+  /** Applies to plain text only. HTML email brings its own colours, which assume a white page. */
+  isDark?: boolean;
+}
 
 /**
  * Wraps an untrusted email body for display.
@@ -14,7 +22,7 @@ export const hasRemoteImages = (html: string | null): boolean => html !== null &
  */
 export function buildEmailDocument(
   message: Pick<MessageBody, 'html' | 'text'>,
-  { allowRemoteImages, linkTarget }: { allowRemoteImages: boolean; linkTarget?: '_blank' },
+  { allowRemoteImages, linkTarget, isDark = false }: EmailDocumentOptions,
 ): string {
   const policy = [
     "default-src 'none'",
@@ -32,6 +40,8 @@ export function buildEmailDocument(
     ? message.html.replace(/<(meta|base)\b/gi, '<x-$1')
     : `<div style="white-space: pre-wrap">${escapeHtml(message.text ?? 'This message has no text.')}</div>`;
 
+  const { surface, ink, accent } = isDark && !message.html ? dark : light;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -41,9 +51,9 @@ export function buildEmailDocument(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${linkTarget ? `<base target="${linkTarget}">` : ''}
 <style>
-body { font-family: -apple-system, Roboto, sans-serif; padding: 16px; margin: 0; color: #374151; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+body { font-family: -apple-system, Roboto, sans-serif; padding: 16px; margin: 0; background: ${surface}; color: ${ink}; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 img { max-width: 100%; height: auto; }
-a { color: #0B69FF; }
+a { color: ${accent}; }
 </style>
 </head>
 <body>${body}</body>

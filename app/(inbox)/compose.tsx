@@ -1,8 +1,8 @@
-import { ActivityIndicator, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Composer } from '../../src/components/Composer';
 import { ErrorView } from '../../src/components/ErrorView';
+import { Spinner } from '../../src/components/Spinner';
 import { ComposeMode, createDraft } from '../../src/gmail/compose';
 import { useAccount, useMessage, useOutboxItem } from '../../src/hooks/useMail';
 
@@ -17,7 +17,7 @@ export default function ComposeScreen() {
   const draft = isEditing ? queued?.draft : id && !original ? undefined : createDraft(mode, original, from);
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       {draft && from ? (
         <Composer
           initialDraft={draft}
@@ -29,9 +29,7 @@ export default function ComposeScreen() {
       ) : hasFailed ? (
         <ErrorView message="Connect to load the original email." onRetry={retry} />
       ) : (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#0B69FF" />
-        </View>
+        <Spinner />
       )}
     </SafeAreaView>
   );

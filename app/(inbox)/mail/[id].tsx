@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -7,20 +7,18 @@ import { Avatar } from '../../../src/components/Avatar';
 import { EmailBody } from '../../../src/components/EmailBody';
 import { ErrorView } from '../../../src/components/ErrorView';
 import { IconButton } from '../../../src/components/IconButton';
+import { Spinner } from '../../../src/components/Spinner';
 import { displayName } from '../../../src/gmail/address';
 import { hasRemoteImages } from '../../../src/gmail/emailHtml';
 import { isStarred, isUnread } from '../../../src/gmail/labels';
 import { useChangeLabels, useMessage } from '../../../src/hooks/useMail';
+import { useColors } from '../../../src/theme/useColors';
 
 function Loading({ hasFailed, onRetry }: { hasFailed: boolean; onRetry: () => void }) {
   if (hasFailed) {
     return <ErrorView message="Could not load this email. You may be offline, or it was deleted." onRetry={onRetry} />;
   }
-  return (
-    <View className="flex-1 items-center justify-center">
-      <ActivityIndicator size="large" color="#0B69FF" />
-    </View>
-  );
+  return <Spinner />;
 }
 
 export default function MailScreen() {
@@ -28,6 +26,7 @@ export default function MailScreen() {
   const router = useRouter();
   const { summary, detail, hasFailed, retry } = useMessage(id);
   const changeLabels = useChangeLabels();
+  const colors = useColors();
   const [showImages, setShowImages] = useState(false);
 
   // Once per visit, so that a refusal from Gmail does not start a loop.
@@ -56,15 +55,15 @@ export default function MailScreen() {
   const compose = (mode: 'reply' | 'forward') => router.push({ pathname: '/compose', params: { mode, id } });
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="px-6 py-3 flex-row justify-between items-center border-b border-gray-100">
+    <SafeAreaView className="flex-1 bg-surface">
+      <View className="px-6 py-3 flex-row justify-between items-center border-b border-line">
         <IconButton icon="arrow-back" label="Back" onPress={goBack} />
         {summary && (
           <View className="flex-row items-center gap-3">
             <IconButton
               icon={starred ? 'star' : 'star-outline'}
               label={starred ? 'Remove star' : 'Add star'}
-              color={starred ? '#D97706' : undefined}
+              color={starred ? colors.star : undefined}
               onPress={toggleStar}
             />
             {summary.labelIds.includes('INBOX') && (
@@ -80,20 +79,20 @@ export default function MailScreen() {
       ) : (
         <>
           <View className="px-6 pt-4 pb-3">
-            <Text accessibilityRole="header" className="text-xl font-black text-gray-900 mb-4">
+            <Text accessibilityRole="header" className="text-xl font-black text-ink mb-4">
               {summary.subject || '(no subject)'}
             </Text>
             <View className="flex-row items-center">
               <Avatar name={displayName(summary.from)} />
               <View className="ml-3 flex-1">
-                <Text className="text-gray-900 font-bold text-base" numberOfLines={1}>
+                <Text className="text-ink font-bold text-base" numberOfLines={1}>
                   {displayName(summary.from)}
                 </Text>
                 {/* The real address, so a made-up display name is easy to spot. */}
-                <Text className="text-gray-500 text-xs" numberOfLines={1}>
+                <Text className="text-muted text-xs" numberOfLines={1}>
                   {summary.from.email}
                 </Text>
-                <Text className="text-gray-500 text-xs" numberOfLines={1}>
+                <Text className="text-muted text-xs" numberOfLines={1}>
                   To {summary.to.map(displayName).join(', ')} · {new Date(summary.date).toLocaleString()}
                 </Text>
               </View>
@@ -105,10 +104,10 @@ export default function MailScreen() {
           ) : (
             <>
               {!showImages && hasRemoteImages(detail.html) && (
-                <View className="mx-6 mb-2 px-4 py-2 rounded-xl bg-gray-100 flex-row items-center">
-                  <Text className="flex-1 text-gray-600 text-xs">Images are blocked so the sender can’t track you.</Text>
+                <View className="mx-6 mb-2 px-4 py-2 rounded-xl bg-raised flex-row items-center">
+                  <Text className="flex-1 text-muted text-xs">Images are blocked so the sender can’t track you.</Text>
                   <TouchableOpacity accessibilityRole="button" onPress={() => setShowImages(true)} className="p-2">
-                    <Text className="text-[#0B69FF] font-bold text-xs">Show images</Text>
+                    <Text className="text-accent font-bold text-xs">Show images</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -121,9 +120,9 @@ export default function MailScreen() {
                   contentContainerStyle={{ paddingHorizontal: 24, gap: 8 }}
                 >
                   {detail.attachments.map((attachment, index) => (
-                    <View key={index} className="flex-row items-center px-3 py-2 rounded-xl border border-gray-200">
-                      <Feather name="paperclip" size={14} color="#4B5563" />
-                      <Text className="ml-2 text-gray-700 text-xs">{attachment.filename}</Text>
+                    <View key={index} className="flex-row items-center px-3 py-2 rounded-xl border border-line">
+                      <Feather name="paperclip" size={14} color={colors.muted} />
+                      <Text className="ml-2 text-ink text-xs">{attachment.filename}</Text>
                     </View>
                   ))}
                 </ScrollView>
@@ -133,16 +132,16 @@ export default function MailScreen() {
                 <EmailBody message={detail} allowRemoteImages={showImages} />
               </View>
 
-              <View className="flex-row gap-4 px-6 py-4 border-t border-gray-100">
+              <View className="flex-row gap-4 px-6 py-4 border-t border-line">
                 {(['reply', 'forward'] as const).map((mode) => (
                   <TouchableOpacity
                     key={mode}
                     accessibilityRole="button"
                     onPress={() => compose(mode)}
-                    className="flex-1 bg-gray-50 border border-gray-200 py-3.5 rounded-full flex-row items-center justify-center"
+                    className="flex-1 bg-raised border border-line py-3.5 rounded-full flex-row items-center justify-center"
                   >
-                    <Feather name={mode === 'reply' ? 'corner-up-left' : 'corner-up-right'} size={16} color="#4B5563" />
-                    <Text className="ml-2 text-gray-700 font-bold text-sm">{mode === 'reply' ? 'Reply' : 'Forward'}</Text>
+                    <Feather name={mode === 'reply' ? 'corner-up-left' : 'corner-up-right'} size={16} color={colors.muted} />
+                    <Text className="ml-2 text-ink font-bold text-sm">{mode === 'reply' ? 'Reply' : 'Forward'}</Text>
                   </TouchableOpacity>
                 ))}
               </View>

@@ -1,7 +1,8 @@
-import { Linking } from 'react-native';
+import { Linking, useColorScheme } from 'react-native';
 import { WebView, WebViewProps } from 'react-native-webview';
 import { EmailBodyProps } from './EmailBody.types';
 import { buildEmailDocument } from '../gmail/emailHtml';
+import { dark, light } from '../theme/palette';
 
 const handleNavigation: WebViewProps['onShouldStartLoadWithRequest'] = ({ url, navigationType }) => {
   if (url.startsWith('about:')) return true;
@@ -13,16 +14,17 @@ const handleNavigation: WebViewProps['onShouldStartLoadWithRequest'] = ({ url, n
 };
 
 export function EmailBody({ message, allowRemoteImages }: EmailBodyProps) {
+  const isDark = useColorScheme() === 'dark';
   return (
     <WebView
-      source={{ html: buildEmailDocument(message, { allowRemoteImages }) }}
+      source={{ html: buildEmailDocument(message, { allowRemoteImages, isDark }) }}
       javaScriptEnabled={false}
       domStorageEnabled={false}
       allowFileAccess={false}
       setSupportMultipleWindows={false}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={handleNavigation}
-      style={{ flex: 1, backgroundColor: '#FFFFFF' }}
+      style={{ flex: 1, backgroundColor: (isDark && !message.html ? dark : light).surface }}
     />
   );
 }
