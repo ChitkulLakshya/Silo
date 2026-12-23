@@ -1,10 +1,35 @@
 import { dark, light } from '../theme/palette';
-import { escapeHtml } from './text';
-import { MessageBody } from './types';
+import { base64UrlToBase64, escapeHtml } from './text';
+import { InlineImage, MessageBody } from './types';
 
 const REMOTE_CONTENT = /(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
 
 export const hasRemoteImages = (html: string | null): boolean => html !== null && REMOTE_CONTENT.test(html);
+
+const CONTENT_ID = /(["'(]\s*)cid:([^"')\s]+)/gi;
+
+function decodeContentId(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** The Content-IDs of the pictures that a body shows. */
+export const findContentIds = (html: string): Set<string> =>
+  new Set([...html.matchAll(CONTENT_ID)].map((match) => decodeContentId(match[2])));
+
+/** Puts downloaded pictures into the body, where the policy below allows them without any request. */
+export function embedImages(html: string, images: InlineImage[], files: Map<string, string>): string {
+  return html.replace(CONTENT_ID, (match, before: string, contentId: string) => {
+    const image = images.find((candidate) => candidate.contentId === decodeContentId(contentId));
+    const data = image && files.get(image.partId);
+    // The type comes from the sender and ends up inside an HTML attribute.
+    if (!data || !/^image\/[\w.+-]+$/.test(image.mimeType)) return match;
+    return `${before}data:${image.mimeType};base64,${base64UrlToBase64(data)}`;
+  });
+}
 
 interface EmailDocumentOptions {
   allowRemoteImages: boolean;

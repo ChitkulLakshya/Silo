@@ -47,6 +47,8 @@ const MIGRATIONS = [
 
   CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
   `,
+  // Bodies saved before attachments could be opened do not say where their files are. They download again.
+  'UPDATE messages SET body = NULL',
 ];
 
 export interface PendingLabelChange {

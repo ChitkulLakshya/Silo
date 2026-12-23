@@ -13,7 +13,7 @@ export class DemoGmail extends MemoryGmail {
 
   constructor() {
     super(DEMO_ACCOUNT);
-    for (const { summary, body } of sampleMailbox(Date.now())) this.put(summary, body);
+    for (const { summary, body, files } of sampleMailbox(Date.now())) this.put(summary, body, files);
   }
 
   /** Calls back once, when a new message has arrived. */

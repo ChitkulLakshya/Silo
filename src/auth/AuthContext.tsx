@@ -7,6 +7,7 @@ import { openDatabase, openDemoDatabase, resetDatabase } from '../mail/database'
 import { MailStore } from '../mail/store';
 import { SyncEngine } from '../mail/sync';
 import { notify } from '../utils/notify';
+import { clearOpenedFiles } from '../utils/openFile';
 import { googleAuth } from './google';
 
 /** Everything the signed-in screens work with. A new one is made for every sign-in. */
@@ -117,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const wasDemo = Boolean(activeSession.current?.demo);
     leaveSession();
+    clearOpenedFiles();
     if (wasDemo) return;
     await Promise.all([store?.erase(), googleAuth.signOut()]);
   }, [leaveSession, store]);

@@ -291,6 +291,11 @@ export class SyncEngine {
     return true;
   }
 
+  /** Attachments and embedded pictures are not kept on the device. */
+  loadFiles(messageId: string, partIds: string[]): Promise<Map<string, string>> {
+    return this.gmail.getFiles(messageId, partIds);
+  }
+
   private async downloadBodies() {
     if (this.isDownloadingBodies) return;
     this.isDownloadingBodies = true;

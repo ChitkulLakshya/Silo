@@ -108,3 +108,11 @@ it('gives up on a reply that stalls halfway', async () => {
   await result;
   jest.useRealTimers();
 });
+
+it('finds files again by their place in the message, because attachment IDs expire', async () => {
+  const payload = { parts: [{ partId: '0' }, { partId: '1', parts: [{ partId: '1.2', body: { attachmentId: 'fresh' } }] }] };
+  fetchMock.mockResolvedValueOnce(respond(200, { payload })).mockResolvedValueOnce(respond(200, { data: 'SGk' }));
+  const files = await setup(['t']).client.getFiles('m', ['1.2', '9']);
+  expect(fetchMock.mock.calls[1][0]).toMatch(/messages\/m\/attachments\/fresh$/);
+  expect([...files]).toEqual([['1.2', 'SGk']]);
+});

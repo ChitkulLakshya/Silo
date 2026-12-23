@@ -5,6 +5,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useMailSession } from '../auth/AuthContext';
 import { Draft } from '../gmail/compose';
 import { LabelChange } from '../gmail/labels';
+import { MessageDetail } from '../gmail/types';
 
 const PAGE = 20;
 const SYNC_INTERVAL_MS = 60_000;
@@ -174,6 +175,17 @@ export function useMessage(id: string | undefined) {
     hasFailed: isMissing && hasFailed,
     retry: load,
   };
+}
+
+/** Pictures placed in the text of a message, by part ID. The text can be read before they arrive. */
+export function useInlineImages(message: MessageDetail | undefined) {
+  const { sync } = useMailSession();
+  const partIds = message?.inlineImages.map((image) => image.partId) ?? [];
+  return useQuery({
+    queryKey: ['inlineImages', message?.id],
+    queryFn: () => sync.loadFiles(message!.id, partIds),
+    enabled: partIds.length > 0,
+  }).data;
 }
 
 /**

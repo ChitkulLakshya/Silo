@@ -27,7 +27,8 @@ describe('extractBody', () => {
     expect(body).toEqual({
       html: '<p>Hi</p>',
       text: 'Hi',
-      attachments: [{ filename: 'invoice.pdf', mimeType: 'application/pdf', size: 10 }],
+      inlineImages: [],
+      attachments: [{ partId: '', filename: 'invoice.pdf', mimeType: 'application/pdf', size: 10 }],
     });
   });
 
@@ -76,4 +77,16 @@ describe('addresses', () => {
 it('turns HTML into readable text without styles or scripts', () => {
   const html = '<style>p{}</style><p>One&nbsp;two</p>\n<p>Three<br>four</p><script>x()</script>';
   expect(htmlToText(html)).toBe('One two\nThree\nfour');
+});
+
+it('keeps pictures shown in the text apart from attached ones', () => {
+  const image = (partId: string, contentId: string) => ({
+    partId,
+    mimeType: 'image/png',
+    filename: `${partId}.png`,
+    headers: [{ name: 'Content-ID', value: `<${contentId}>` }],
+  });
+  const body = extractBody({ parts: [part('text/html', '<img src="cid:logo%40x">'), image('1', 'logo@x'), image('2', 'unused')] });
+  expect(body.inlineImages).toEqual([{ partId: '1', mimeType: 'image/png', contentId: 'logo@x' }]);
+  expect(body.attachments.map((file) => file.partId)).toEqual(['2']);
 });

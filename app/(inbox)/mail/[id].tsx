@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import { AttachmentList } from '../../../src/components/AttachmentList';
 import { Avatar } from '../../../src/components/Avatar';
 import { EmailBody } from '../../../src/components/EmailBody';
 import { ErrorView } from '../../../src/components/ErrorView';
 import { IconButton } from '../../../src/components/IconButton';
 import { Spinner } from '../../../src/components/Spinner';
 import { displayName } from '../../../src/gmail/address';
-import { hasRemoteImages } from '../../../src/gmail/emailHtml';
+import { embedImages, hasRemoteImages } from '../../../src/gmail/emailHtml';
 import { isStarred, isUnread } from '../../../src/gmail/labels';
-import { useChangeLabels, useMessage } from '../../../src/hooks/useMail';
+import { useChangeLabels, useInlineImages, useMessage } from '../../../src/hooks/useMail';
 import { useColors } from '../../../src/theme/useColors';
 
 function Loading({ hasFailed, onRetry }: { hasFailed: boolean; onRetry: () => void }) {
@@ -27,6 +28,8 @@ export default function MailScreen() {
   const { summary, detail, hasFailed, retry } = useMessage(id);
   const changeLabels = useChangeLabels();
   const colors = useColors();
+  const images = useInlineImages(detail);
+  const html = detail?.html && images ? embedImages(detail.html, detail.inlineImages, images) : (detail?.html ?? null);
   const [showImages, setShowImages] = useState(false);
 
   // Once per visit, so that a refusal from Gmail does not start a loop.
@@ -113,23 +116,11 @@ export default function MailScreen() {
               )}
 
               {detail.attachments.length > 0 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  className="flex-grow-0 mb-2"
-                  contentContainerStyle={{ paddingHorizontal: 24, gap: 8 }}
-                >
-                  {detail.attachments.map((attachment, index) => (
-                    <View key={index} className="flex-row items-center px-3 py-2 rounded-xl border border-line">
-                      <Feather name="paperclip" size={14} color={colors.muted} />
-                      <Text className="ml-2 text-ink text-xs">{attachment.filename}</Text>
-                    </View>
-                  ))}
-                </ScrollView>
+                <AttachmentList messageId={id} attachments={detail.attachments} />
               )}
 
               <View className="flex-1">
-                <EmailBody message={detail} allowRemoteImages={showImages} />
+                <EmailBody message={{ html, text: detail.text }} allowRemoteImages={showImages} />
               </View>
 
               <View className="flex-row gap-4 px-6 py-4 border-t border-line">

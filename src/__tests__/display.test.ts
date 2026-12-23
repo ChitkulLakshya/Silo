@@ -1,4 +1,4 @@
-import { buildEmailDocument, hasRemoteImages } from '../gmail/emailHtml';
+import { buildEmailDocument, embedImages, hasRemoteImages } from '../gmail/emailHtml';
 import { applyLabelChange, belongsInList } from '../gmail/labels';
 import { MessageSummary } from '../gmail/types';
 import { formatListTime, groupByDay } from '../utils/dates';
@@ -69,5 +69,18 @@ describe('dates', () => {
   it('shows the year only for other years', () => {
     expect(formatListTime(at(2026, 0, 2).date, now)).not.toContain('2026');
     expect(formatListTime(at(2025, 0, 2).date, now)).toContain('2025');
+  });
+});
+
+describe('embedImages', () => {
+  const embed = (mimeType: string) =>
+    embedImages('<img src="cid:a"><img src="cid:b">', [{ partId: '1', mimeType, contentId: 'a' }], new Map([['1', 'a-_b']]));
+
+  it('fills in the pictures it has', () => {
+    expect(embed('image/png')).toBe('<img src="data:image/png;base64,a+/b"><img src="cid:b">');
+  });
+
+  it('refuses a type that would break out of the attribute', () => {
+    expect(embed('image/png" onerror="x')).toContain('src="cid:a"');
   });
 });

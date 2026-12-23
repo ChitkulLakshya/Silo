@@ -1,5 +1,5 @@
-import { htmlToText } from '../gmail/text';
-import { Attachment, MessageBody, MessageSummary } from '../gmail/types';
+import { encodeBase64Utf8, htmlToText } from '../gmail/text';
+import { InlineImage, MessageBody, MessageSummary } from '../gmail/types';
 
 export const DEMO_ACCOUNT = 'sam.okafor@fernhill.example';
 
@@ -10,6 +10,13 @@ const DAY = 24 * HOUR;
 export interface SampleMessage {
   summary: MessageSummary;
   body: MessageBody;
+  /** Base64, by part ID. */
+  files: Map<string, string>;
+}
+
+interface SampleFile {
+  filename: string;
+  content: string;
 }
 
 interface Sample {
@@ -19,10 +26,34 @@ interface Sample {
   html: string;
   labels?: string[];
   to?: [name: string, email: string];
-  attachments?: Attachment[];
+  attachments?: SampleFile[];
+  inlineImages?: (InlineImage & { content: string })[];
 }
 
-const pdf = (filename: string, size: number): Attachment => ({ filename, mimeType: 'application/pdf', size });
+/** A real one-page PDF, so that opening it works. */
+function pdf(filename: string, line: string): SampleFile {
+  const text = `BT /F1 20 Tf 60 760 Td (${filename.replace('.pdf', '')}) Tj /F1 12 Tf 0 -32 Td (${line}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let content = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = content.length;
+    content += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  content += `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${content.length}\n%%EOF`;
+  return { filename, content };
+}
+
+const CHART = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" font-family="sans-serif" font-size="13">
+<text x="0" y="36" fill="#374151">A</text><rect x="24" y="18" width="178" height="28" rx="4" fill="#94a3b8"/><text x="212" y="37" fill="#374151">71%</text>
+<text x="0" y="86" fill="#374151">B</text><rect x="24" y="68" width="215" height="28" rx="4" fill="#0f766e"/><text x="249" y="87" fill="#374151">86%</text></svg>`;
 const paragraphs = (...lines: string[]) => lines.map((line) => `<p>${line}</p>`).join('\n');
 
 const MAYA: Sample['from'] = ['Maya Fernandes', 'maya@fernhill.example'];
@@ -79,7 +110,7 @@ const SAMPLES: Sample[] = [
       'The signed copy is attached, together with the updated schedule. We are ready to start on the 12th.',
       'Best,<br>Theo',
     ),
-    attachments: [pdf('Brightwater contract.pdf', 284_000), pdf('Schedule.pdf', 61_000)],
+    attachments: [pdf('Brightwater contract.pdf', 'Sample file from the Silo demo.'), pdf('Schedule.pdf', 'Work starts on the 12th.')],
   },
   {
     age: 4 * HOUR,
@@ -114,16 +145,18 @@ const SAMPLES: Sample[] = [
     subject: 'Design review: two options for the pricing page',
     labels: ['INBOX', 'STARRED'],
     html:
-      paragraphs('Hey Sam, here is how the two versions did in testing:') +
+      paragraphs('Hey Sam, here is how many people finished with each version:') +
+      '<img src="cid:chart" alt="Bar chart: version A 71%, version B 86%" width="320" height="120">' +
       '<table cellpadding="8" style="border-collapse:collapse" border="1"><tr><th>Version</th><th>Finished</th><th>Time</th></tr><tr><td>A: three columns</td><td>71%</td><td>48 s</td></tr><tr><td>B: one slider</td><td>86%</td><td>31 s</td></tr></table>' +
       paragraphs('I would go with B. Any objections?', 'Priya'),
+    inlineImages: [{ partId: '2', mimeType: 'image/svg+xml', contentId: 'chart', content: CHART }],
   },
   {
     age: DAY + 5 * HOUR,
     from: ['Café Olé Catering', 'orders@cafeole.example'],
     subject: 'Invoice for Friday’s lunch: ₹12,500',
     html: paragraphs('Dear Sam,', 'Thank you for your order. The invoice is attached and due within 14 days.', 'Café Olé'),
-    attachments: [pdf('Invoice 1093.pdf', 48_000)],
+    attachments: [pdf('Invoice 1093.pdf', 'Friday lunch: INR 12,500')],
   },
   {
     age: DAY + 7 * HOUR,
@@ -172,6 +205,8 @@ const routine: Sample[] = Array.from({ length: 36 }, (_, index) => ({
 
 function build(sample: Sample, id: string, now: number): SampleMessage {
   const text = htmlToText(sample.html);
+  const attachments = (sample.attachments ?? []).map((file, index) => ({ ...file, partId: String(index + 1) }));
+  const inlineImages = sample.inlineImages ?? [];
   const toAddress = ([name, email]: [string, string]) => ({ name, email });
   return {
     summary: {
@@ -187,11 +222,18 @@ function build(sample: Sample, id: string, now: number): SampleMessage {
     body: {
       html: sample.html,
       text,
-      attachments: sample.attachments ?? [],
+      attachments: attachments.map(({ partId, filename, content }) => ({
+        partId,
+        filename,
+        mimeType: 'application/pdf',
+        size: content.length,
+      })),
+      inlineImages: inlineImages.map(({ partId, mimeType, contentId }) => ({ partId, mimeType, contentId })),
       replyTo: [],
       messageId: `<${id}@fernhill.example>`,
       references: '',
     },
+    files: new Map([...attachments, ...inlineImages].map((file) => [file.partId, encodeBase64Utf8(file.content)])),
   };
 }
 
