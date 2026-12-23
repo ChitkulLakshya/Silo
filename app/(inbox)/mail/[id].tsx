@@ -13,6 +13,7 @@ import { displayName } from '../../../src/gmail/address';
 import { embedImages, hasRemoteImages } from '../../../src/gmail/emailHtml';
 import { isStarred, isUnread } from '../../../src/gmail/labels';
 import { useChangeLabels, useInlineImages, useMessage } from '../../../src/hooks/useMail';
+import { useMoveMessage } from '../../../src/hooks/useMoveMessage';
 import { useColors } from '../../../src/theme/useColors';
 
 function Loading({ hasFailed, onRetry }: { hasFailed: boolean; onRetry: () => void }) {
@@ -27,6 +28,7 @@ export default function MailScreen() {
   const router = useRouter();
   const { summary, detail, hasFailed, retry } = useMessage(id);
   const changeLabels = useChangeLabels();
+  const move = useMoveMessage();
   const colors = useColors();
   const images = useInlineImages(detail);
   const html = detail?.html && images ? embedImages(detail.html, detail.inlineImages, images) : (detail?.html ?? null);
@@ -43,12 +45,8 @@ export default function MailScreen() {
 
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  const archive = () => {
-    changeLabels(id, { remove: ['INBOX'] }, 'archive this email');
-    goBack();
-  };
-  const trash = () => {
-    changeLabels(id, { add: ['TRASH'], remove: ['INBOX'] }, 'delete this email');
+  const leaveWith = (action: 'archive' | 'trash') => {
+    if (summary) move[action](summary);
     goBack();
   };
   const starred = summary ? isStarred(summary) : false;
@@ -70,9 +68,9 @@ export default function MailScreen() {
               onPress={toggleStar}
             />
             {summary.labelIds.includes('INBOX') && (
-              <IconButton icon="archive-outline" label="Archive" onPress={archive} />
+              <IconButton icon="archive-outline" label="Archive" onPress={() => leaveWith('archive')} />
             )}
-            <IconButton icon="trash-outline" label="Move to trash" onPress={trash} />
+            <IconButton icon="trash-outline" label="Move to trash" onPress={() => leaveWith('trash')} />
           </View>
         )}
       </View>

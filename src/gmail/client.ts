@@ -207,10 +207,17 @@ export function createGmailClient(tokens: TokenSource, onSessionExpired: () => v
       return message && { summary: parseSummary(message), body: parseBody(message) };
     },
 
-    async changeLabels(id: string, { add = [], remove = [] }: LabelChange) {
+    async changeLabels(id: string, { add = [], remove = [] }: LabelChange): Promise<void> {
       // Trashing has its own endpoint; it is not a label edit.
-      if (add.includes('TRASH')) return post(`/messages/${id}/trash`);
-      return post(`/messages/${id}/modify`, { addLabelIds: add, removeLabelIds: remove });
+      if (add.includes('TRASH')) {
+        await post(`/messages/${id}/trash`);
+        return;
+      }
+      if (remove.includes('TRASH')) await post(`/messages/${id}/untrash`);
+      const removeLabelIds = remove.filter((label) => label !== 'TRASH');
+      if (add.length + removeLabelIds.length > 0) {
+        await post(`/messages/${id}/modify`, { addLabelIds: add, removeLabelIds });
+      }
     },
 
     /** Downloads files from a message as base64url, by part ID. Leaves out any that are missing. */

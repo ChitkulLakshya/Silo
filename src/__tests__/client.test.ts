@@ -116,3 +116,10 @@ it('finds files again by their place in the message, because attachment IDs expi
   expect(fetchMock.mock.calls[1][0]).toMatch(/messages\/m\/attachments\/fresh$/);
   expect([...files]).toEqual([['1.2', 'SGk']]);
 });
+
+it('takes a message out of the trash and back to the inbox', async () => {
+  fetchMock.mockImplementation(async () => respond(200));
+  await setup(['t']).client.changeLabels('m', { add: ['INBOX'], remove: ['TRASH'] });
+  expect(fetchMock.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['untrash', 'modify']);
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ addLabelIds: ['INBOX'], removeLabelIds: [] });
+});

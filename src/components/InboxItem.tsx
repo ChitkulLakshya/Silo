@@ -6,7 +6,7 @@ import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { displayName } from '../gmail/address';
 import { isStarred, isUnread } from '../gmail/labels';
 import { MessageSummary } from '../gmail/types';
-import { useChangeLabels } from '../hooks/useMail';
+import { useMoveMessage } from '../hooks/useMoveMessage';
 import { useColors } from '../theme/useColors';
 import { formatListTime } from '../utils/dates';
 import { Avatar } from './Avatar';
@@ -14,12 +14,12 @@ import { Avatar } from './Avatar';
 export const InboxItem = memo(function InboxItem({ message }: { message: MessageSummary }) {
   const router = useRouter();
   const colors = useColors();
-  const changeLabels = useChangeLabels();
+  const move = useMoveMessage();
   const canArchive = message.labelIds.includes('INBOX');
   const unread = isUnread(message);
   const sender = displayName(message.from);
 
-  const archive = () => changeLabels(message.id, { remove: ['INBOX'] }, 'archive this email');
+  const archive = () => move.archive(message);
 
   const row = (
     <TouchableOpacity
