@@ -25,7 +25,19 @@ export const InboxItem = memo(function InboxItem({ message }: { message: Message
     <TouchableOpacity
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${unread ? 'Unread. ' : ''}${sender}. ${message.subject}`}
+      accessibilityLabel={[
+        unread && 'Unread',
+        isStarred(message) && 'Starred',
+        // From here on the same as what is shown, so that voice control finds the row by its text.
+        sender,
+        formatListTime(message.date),
+        message.subject || '(no subject)',
+        message.snippet,
+      ]
+        .filter(Boolean)
+        .join('. ')}
+      accessibilityActions={canArchive ? [{ name: 'archive', label: 'Archive' }] : undefined}
+      onAccessibilityAction={archive}
       className="flex-row bg-surface p-4 rounded-2xl border border-line"
       onPress={() => router.push(`/mail/${message.id}`)}
     >
@@ -58,13 +70,16 @@ export const InboxItem = memo(function InboxItem({ message }: { message: Message
       {canArchive ? (
         <Swipeable
           renderRightActions={() => (
-            <TouchableOpacity
-              accessibilityRole="button"
-              className="bg-accent justify-center px-6 rounded-r-2xl"
-              onPress={archive}
-            >
-              <Text className="text-on-accent font-extrabold">Archive</Text>
-            </TouchableOpacity>
+            // Hidden from screen readers, which get the same thing as an action on the row.
+            <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <TouchableOpacity
+                focusable={false}
+                className="flex-1 bg-accent justify-center px-6 rounded-r-2xl"
+                onPress={archive}
+              >
+                <Text className="text-on-accent font-extrabold">Archive</Text>
+              </TouchableOpacity>
+            </View>
           )}
         >
           {row}

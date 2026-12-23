@@ -55,7 +55,7 @@ export default function RootLayout() {
         <AuthProvider>
           <StatusBar style="auto" />
           <View className="flex-1 bg-canvas">
-            <View className={frame}>
+            <View role="main" className={frame}>
               <RootNavigator />
             </View>
           </View>

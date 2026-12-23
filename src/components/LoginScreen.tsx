@@ -32,7 +32,7 @@ export function LoginScreen() {
           <MaterialCommunityIcons name="shield-lock-outline" size={48} color={colors.accent} />
         </View>
 
-        <Text className="text-4xl font-extrabold text-ink tracking-tight mb-2">
+        <Text accessibilityRole="header" className="text-4xl font-extrabold text-ink tracking-tight mb-2">
           SILO
         </Text>
         <Text className="text-lg text-muted font-medium text-center mb-12">
