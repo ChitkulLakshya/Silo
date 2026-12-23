@@ -61,7 +61,7 @@ describe('receiving', () => {
     await sync.sync();
     await settle();
     gmail.remove('m1');
-    gmail.oldestHistory = gmail.history.length;
+    gmail.expireHistory();
     await sync.sync();
     expect(await inboxIds()).toEqual(['m0', 'm2']);
     expect((await store.getMessage('m0'))?.detail).not.toBeNull();

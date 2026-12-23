@@ -59,24 +59,48 @@ export function useUnreadCount() {
 export function useMailbox(labelIds: string[]) {
   const { store, sync } = useMailSession();
   const [limit, setLimit] = useState(PAGE);
-  const { data } = useQuery({
+  const { data, isFetching } = useQuery({
     queryKey: [SAVED, 'mailbox', labelIds, limit],
     queryFn: () => store.getMailbox(labelIds, limit),
     placeholderData: keepPreviousData,
   });
 
   const { mutate: open, isError: hasFailed } = useMutation({ mutationFn: () => sync.openMailbox(labelIds) });
-  const older = useMutation({ mutationFn: () => sync.loadOlder(labelIds) });
+  const {
+    mutate: fetchOlder,
+    reset: allowOlder,
+    isPending: isLoadingMore,
+    isError: olderFailed,
+  } = useMutation({ mutationFn: () => sync.loadOlder(labelIds) });
 
   const isMissing = data?.isLoaded === false;
   useEffect(() => {
     if (isMissing) open();
   }, [isMissing, open]);
 
+  // Whenever the device holds less than was asked for, get older mail until it does or there is
+  // none left. The list cannot be relied on to ask again: it only does so after it has grown.
+  const needsOlder = Boolean(data?.isLoaded && !data.isComplete && data.messages.length < limit);
+  const canFetchOlder = needsOlder && !isFetching && !isLoadingMore && !olderFailed;
+  useEffect(() => {
+    if (canFetchOlder) fetchOlder();
+  }, [canFetchOlder, fetchOlder]);
+
+  // Pick up whatever failed once Gmail can be reached again.
+  useEffect(
+    () =>
+      sync.subscribe(() => {
+        const { isSyncing, problem } = sync.getStatus();
+        if (isSyncing || problem) return;
+        if (olderFailed) allowOlder();
+        if (isMissing && hasFailed) open();
+      }),
+    [sync, olderFailed, allowOlder, isMissing, hasFailed, open],
+  );
+
   const loadMore = () => {
-    if (!data?.isLoaded || older.isPending) return;
-    if (data.messages.length >= limit) setLimit(limit + PAGE);
-    else if (!data.isComplete) older.mutate(undefined, { onSuccess: () => setLimit(limit + PAGE) });
+    if (olderFailed) allowOlder();
+    else if (data && data.messages.length >= limit) setLimit(limit + PAGE);
   };
 
   return {
@@ -85,7 +109,7 @@ export function useMailbox(labelIds: string[]) {
     hasFailed: isMissing && hasFailed,
     retry: open,
     loadMore,
-    isLoadingMore: older.isPending,
+    isLoadingMore,
   };
 }
 

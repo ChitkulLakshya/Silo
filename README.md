@@ -13,8 +13,32 @@ for Gmail access only, so your work mail stays separate from Drive, Photos and e
 - Inbox, Starred, Sent, Promotions and Social, grouped by day, with the real unread count
 - Search across all mail
 - Read, reply (kept in the same conversation), forward, star, archive and delete
+- **Demo mode.** Try everything with made-up mail and no account
 - **Works offline.** The inbox opens from the device, with the newest 30 messages saved in full. Archive, star,
   delete, reply and send without a connection; it all reaches Gmail when you are back online
+
+## Try the demo
+
+Choose **Try the demo** on the sign-in screen, or run it in a browser with no setup:
+
+```bash
+npm ci
+npm run web
+```
+
+Things to try:
+
+1. Press **Go offline**, archive an email and reply to another. The reply waits in the Outbox.
+2. Press **Go online** and watch it move to Sent.
+3. Open the "URGENT" email. It carries a script and a hidden tracking image, and Silo runs neither.
+
+Only the server is replaced: the demo uses the same database, sync engine and screens as a real account. Its mail
+lives in memory, separate from any saved mail, and nothing you send goes anywhere.
+
+### Publish it
+
+`.github/workflows/demo.yml` publishes the web version to GitHub Pages on every push to `main`, once you choose
+**GitHub Actions** as the source under Settings > Pages. Adding `?demo` to the address opens the demo directly.
 
 ## Privacy and security
 
@@ -97,6 +121,7 @@ app/                 Screens and navigation (Expo Router)
 src/
   auth/              Google sign-in (native and web versions), session state
   mail/              On-device database and sync engine. No React, unit-tested
+  demo/              Made-up mail and an in-memory Gmail, also used by the sync tests
   gmail/             API client, MIME parsing and building, safe HTML. No React, unit-tested
   hooks/             What screens use to read and change mail
   components/        Shared UI
@@ -118,7 +143,8 @@ web bundles.
 2. ~~Token refresh, correct message parsing, real dates and unread counts, reply/forward/search~~
 3. ~~Offline-first: SQLite as the source of truth, incremental sync, queued offline actions~~
 4. Component and end-to-end tests
-5. Demo mode with sample data, dark mode, accessibility
+5. ~~Demo mode with sample data~~
+6. Dark mode, accessibility
 
 ## License
 

@@ -1,7 +1,9 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createGmailClient } from '../gmail/client';
-import { openDatabase, resetDatabase } from '../mail/database';
+import { DemoGmail } from '../demo/demoGmail';
+import { isDemoLink } from '../demo/link';
+import { createGmailClient, GmailClient } from '../gmail/client';
+import { openDatabase, openDemoDatabase, resetDatabase } from '../mail/database';
 import { MailStore } from '../mail/store';
 import { SyncEngine } from '../mail/sync';
 import { notify } from '../utils/notify';
@@ -11,6 +13,8 @@ import { googleAuth } from './google';
 interface MailSession {
   store: MailStore;
   sync: SyncEngine;
+  /** Present when this is the demo, with no Google account involved. */
+  demo?: DemoGmail;
 }
 
 interface AuthContextValue {
@@ -21,6 +25,7 @@ interface AuthContextValue {
   /** Why the last session ended, when it was not the user's choice. */
   notice: string | null;
   signIn: () => Promise<void>;
+  startDemo: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Erases mail that cannot be opened and starts again. */
   resetStorage: () => Promise<void>;
@@ -38,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const leaveSession = useCallback(() => {
     activeSession.current?.sync.stop();
+    activeSession.current?.demo?.stop();
     activeSession.current = null;
     setSession(null);
     queryClient.clear();
@@ -52,33 +58,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [leaveSession]);
 
   const startSession = useCallback(
-    (openStore: MailStore) => {
-      const started = {
-        store: openStore,
-        sync: new SyncEngine(createGmailClient(googleAuth, expireSession), openStore, (message) =>
-          notify('Something went wrong', message),
-        ),
-      };
+    (openStore: MailStore, gmail: GmailClient = createGmailClient(googleAuth, expireSession), demo?: DemoGmail) => {
+      const sync = new SyncEngine(gmail, openStore, (message) => notify('Something went wrong', message));
+      const started = { store: openStore, sync, demo };
+      demo?.start(() => sync.sync());
       activeSession.current = started;
       setSession(started);
     },
     [expireSession],
   );
 
+  const startDemo = useCallback(async () => {
+    const demo = new DemoGmail();
+    startSession(await MailStore.open(await openDemoDatabase()), demo.client, demo);
+  }, [startSession]);
+
   const openStorage = useCallback(
     () =>
       openDatabase()
         .then(MailStore.open)
-        .then((opened) => {
+        .then(async (opened) => {
           // No network needed, so saved mail is available offline straight away.
           if (googleAuth.hasSession()) startSession(opened);
+          else if (isDemoLink()) await startDemo();
           setStore(opened);
         })
         .catch((error) => {
           console.warn('Could not open saved mail', error);
           setIsBroken(true);
         }),
-    [startSession],
+    [startSession, startDemo],
   );
 
   useEffect(() => {
@@ -106,14 +115,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [store, startSession]);
 
   const signOut = useCallback(async () => {
+    const wasDemo = Boolean(activeSession.current?.demo);
     leaveSession();
+    if (wasDemo) return;
     await Promise.all([store?.erase(), googleAuth.signOut()]);
   }, [leaveSession, store]);
 
   const status = isBroken ? 'broken' : !store ? 'loading' : session ? 'signedIn' : 'signedOut';
   const value = useMemo(
-    () => ({ status, session, isConfigured: googleAuth.isConfigured, notice, signIn, signOut, resetStorage }) as const,
-    [status, session, notice, signIn, signOut, resetStorage],
+    () => ({ status, session, isConfigured: googleAuth.isConfigured, notice, signIn, startDemo, signOut, resetStorage }) as const,
+    [status, session, notice, signIn, startDemo, signOut, resetStorage],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

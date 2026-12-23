@@ -3,8 +3,9 @@ import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View 
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../src/auth/AuthContext';
+import { useAuth, useMailSession } from '../../src/auth/AuthContext';
 import { Avatar } from '../../src/components/Avatar';
+import { DemoBar } from '../../src/components/DemoBar';
 import { ErrorView } from '../../src/components/ErrorView';
 import { IconButton } from '../../src/components/IconButton';
 import { MessageList } from '../../src/components/MessageList';
@@ -100,6 +101,7 @@ function SyncBanner() {
 export default function InboxScreen() {
   const router = useRouter();
   const { signOut } = useAuth();
+  const { demo } = useMailSession();
   const email = useAccount();
   const unreadCount = useUnreadCount();
   const outbox = useOutbox();
@@ -124,13 +126,16 @@ export default function InboxScreen() {
   const signOutWarning = outbox.length
     ? `${unsent} will be lost, and saved mail will be erased from this device.`
     : 'Saved mail will be erased from this device.';
-  const askToSignOut = () =>
-    confirm('Sign out?', signOutWarning, 'Sign out', () => {
-      signOut().catch(console.warn);
-    });
+  const leave = () => {
+    signOut().catch(console.warn);
+  };
+  // The demo has nothing to lose.
+  const askToLeave = demo ? leave : () => confirm('Sign out?', signOutWarning, 'Sign out', leave);
+  const leaveLabel = demo ? 'Leave demo' : 'Sign out';
 
   return (
     <SafeAreaView className="flex-1 bg-[#F8F9FA]" edges={['top', 'left', 'right']}>
+      {demo && <DemoBar demo={demo} />}
       {isSearching ? (
         <View className="px-6 py-4 flex-row items-center gap-3">
           <TextInput
@@ -151,8 +156,8 @@ export default function InboxScreen() {
         <View className="px-6 py-4 flex-row justify-between items-center">
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={`Signed in as ${email}. Sign out`}
-            onPress={askToSignOut}
+            accessibilityLabel={`Signed in as ${email}. ${leaveLabel}`}
+            onPress={askToLeave}
             className="flex-row items-center flex-1 mr-3"
           >
             <Avatar name={email} />
@@ -160,7 +165,7 @@ export default function InboxScreen() {
               <Text className="text-gray-900 font-bold text-sm" numberOfLines={1}>
                 {email}
               </Text>
-              <Text className="text-gray-500 text-xs font-semibold">Sign out</Text>
+              <Text className="text-gray-500 text-xs font-semibold">{leaveLabel}</Text>
             </View>
           </TouchableOpacity>
           <IconButton icon="search" label="Search" onPress={() => setIsSearching(true)} />

@@ -1,4 +1,5 @@
 import '../global.css';
+import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -13,6 +14,9 @@ const queryClient = new QueryClient({
     mutations: { networkMode: 'always' },
   },
 });
+
+// On a computer, keep the phone layout readable instead of stretching it across the window.
+const frame = Platform.OS === 'web' ? 'flex-1 w-full max-w-[560px] self-center' : 'flex-1';
 
 function RootNavigator() {
   const { status, resetStorage } = useAuth();
@@ -46,7 +50,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <RootNavigator />
+          <View className={frame}>
+            <RootNavigator />
+          </View>
         </AuthProvider>
       </QueryClientProvider>
     </GestureHandlerRootView>

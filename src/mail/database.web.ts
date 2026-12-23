@@ -12,4 +12,6 @@ export async function openDatabase(): Promise<SqlDatabase> {
   return fromSqlJs(new Database());
 }
 
+export const openDemoDatabase = openDatabase;
+
 export async function resetDatabase(): Promise<void> {}

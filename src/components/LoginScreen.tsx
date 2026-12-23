@@ -4,27 +4,24 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../auth/AuthContext';
 
-const NOT_CONFIGURED =
-  'Google sign-in is not set up in this build. Add your client ID to .env (see .env.example) and rebuild.';
-
 export function LoginScreen() {
-  const { signIn, isConfigured, notice } = useAuth();
-  const [isSigningIn, setIsSigningIn] = useState(false);
+  const { signIn, startDemo, isConfigured, notice } = useAuth();
+  const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSignIn = async () => {
+  const run = async (action: () => Promise<void>, failure: string) => {
     setError(null);
-    setIsSigningIn(true);
+    setIsBusy(true);
     try {
-      await signIn();
+      await action();
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Google sign-in failed. Please try again.');
+      setError(e instanceof Error && e.message ? e.message : failure);
     } finally {
-      setIsSigningIn(false);
+      setIsBusy(false);
     }
   };
 
-  const message = isConfigured ? (error ?? notice) : NOT_CONFIGURED;
+  const message = error ?? notice;
 
   return (
     <SafeAreaView className="flex-1 bg-[#F9FAFB]">
@@ -45,16 +42,34 @@ export function LoginScreen() {
 
         {/* Action Section */}
         <View className="w-full">
-          <TouchableOpacity 
+          {isConfigured && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              onPress={() => run(signIn, 'Google sign-in failed. Please try again.')}
+              disabled={isBusy}
+              className="w-full bg-[#0A56CF] rounded-2xl py-4 mb-3 flex-row items-center justify-center disabled:opacity-50"
+            >
+              <MaterialCommunityIcons name="google" size={24} color="#ffffff" />
+              <Text className="text-white font-bold text-lg ml-2">Connect Work Email</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
             activeOpacity={0.8}
             accessibilityRole="button"
-            onPress={handleSignIn}
-            disabled={!isConfigured || isSigningIn}
-            className="w-full bg-[#0A56CF] rounded-2xl py-4 flex-row items-center justify-center shadow-lg shadow-blue-500/30 disabled:opacity-50"
+            onPress={() => run(startDemo, 'The demo could not start. Please try again.')}
+            disabled={isBusy}
+            className={`w-full rounded-2xl py-4 items-center border border-[#0A56CF] disabled:opacity-50 ${
+              isConfigured ? 'bg-white' : 'bg-[#0A56CF]'
+            }`}
           >
-            <MaterialCommunityIcons name="google" size={24} color="#ffffff" className="mr-3" />
-            <Text className="text-white font-bold text-lg ml-2">Connect Work Email</Text>
+            <Text className={`font-bold text-lg ${isConfigured ? 'text-[#0A56CF]' : 'text-white'}`}>Try the demo</Text>
           </TouchableOpacity>
+          <Text className="text-gray-600 text-sm text-center mt-3">
+            {isConfigured
+              ? 'The demo uses made-up mail and needs no account.'
+              : 'Made-up mail, no account needed. Google sign-in is not set up in this build.'}
+          </Text>
           {message && (
             <Text accessibilityRole="alert" className="text-red-600 text-sm font-medium text-center mt-4">
               {message}

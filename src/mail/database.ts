@@ -25,6 +25,12 @@ async function getEncryptionKey(): Promise<string> {
   return key;
 }
 
+const adapt = (db: SQLite.SQLiteDatabase): SqlDatabase => ({
+  exec: (sql) => db.execAsync(sql),
+  run: async (sql, params = []) => (await db.runAsync(sql, params)).changes,
+  all: <T>(sql: string, params: (string | number | null)[] = []) => db.getAllAsync<T>(sql, params),
+});
+
 /** Opens the on-device database, encrypted with a key kept in the Keychain or Android Keystore. */
 export async function openDatabase(): Promise<SqlDatabase> {
   const key = await getEncryptionKey();
@@ -36,11 +42,13 @@ export async function openDatabase(): Promise<SqlDatabase> {
     await db.closeAsync().catch(() => {});
     throw error;
   }
-  return {
-    exec: (sql) => db.execAsync(sql),
-    run: async (sql, params = []) => (await db.runAsync(sql, params)).changes,
-    all: <T>(sql: string, params: (string | number | null)[] = []) => db.getAllAsync<T>(sql, params),
-  };
+  return adapt(db);
+}
+
+/** A separate database in memory, so the demo can never touch saved mail. */
+export async function openDemoDatabase(): Promise<SqlDatabase> {
+  // Without its own connection, a second demo would reopen the first one's data.
+  return adapt(await SQLite.openDatabaseAsync(':memory:', { useNewConnection: true }));
 }
 
 /** Last resort when the database cannot be opened. Loses mail that was not sent yet. */
