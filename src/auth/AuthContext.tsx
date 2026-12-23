@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { useQueryClient } from '@tanstack/react-query';
 import { DemoGmail } from '../demo/demoGmail';
 import { isDemoLink } from '../demo/link';
-import { createGmailClient, GmailClient } from '../gmail/client';
+import { createGmailClient } from '../gmail/client';
 import { openDatabase, openDemoDatabase, resetDatabase } from '../mail/database';
 import { MailStore } from '../mail/store';
 import { SyncEngine } from '../mail/sync';
@@ -59,9 +59,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [leaveSession]);
 
   const startSession = useCallback(
-    (openStore: MailStore, gmail: GmailClient = createGmailClient(googleAuth, expireSession), demo?: DemoGmail) => {
+    (openStore: MailStore, demo?: DemoGmail) => {
+      // A request left over from an earlier session must not end this one.
+      const expire = () => {
+        if (activeSession.current === started) expireSession();
+      };
+      const gmail = demo?.client ?? createGmailClient(googleAuth, expire);
       const sync = new SyncEngine(gmail, openStore, (message) => notify('Something went wrong', message));
-      const started = { store: openStore, sync, demo };
+      const started: MailSession = { store: openStore, sync, demo };
       demo?.start(() => sync.sync());
       activeSession.current = started;
       setSession(started);
@@ -71,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const startDemo = useCallback(async () => {
     const demo = new DemoGmail();
-    startSession(await MailStore.open(await openDemoDatabase()), demo.client, demo);
+    startSession(await MailStore.open(await openDemoDatabase()), demo);
   }, [startSession]);
 
   const openStorage = useCallback(
@@ -118,7 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const wasDemo = Boolean(activeSession.current?.demo);
     leaveSession();
-    clearOpenedFiles();
+    try {
+      clearOpenedFiles();
+    } catch (error) {
+      // Must not get in the way of erasing mail and signing out.
+      console.warn('Could not remove opened attachments', error);
+    }
     if (wasDemo) return;
     await Promise.all([store?.erase(), googleAuth.signOut()]);
   }, [leaveSession, store]);

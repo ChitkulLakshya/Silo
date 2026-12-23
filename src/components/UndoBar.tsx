@@ -5,7 +5,7 @@ const VISIBLE_MS = 6000;
 
 interface Offer {
   text: string;
-  undo: () => void;
+  undo: () => Promise<unknown>;
 }
 
 const UndoContext = createContext<(offer: Offer) => void>(() => {});
@@ -20,9 +20,15 @@ export function UndoProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [offer]);
 
-  const accept = useCallback(() => {
-    offer?.undo();
+  const accept = useCallback(async () => {
+    if (!offer) return;
     setOffer(null);
+    try {
+      await offer.undo();
+    } catch (error) {
+      console.warn('Could not undo', error);
+      setOffer({ ...offer, text: 'Could not undo. Try again?' });
+    }
   }, [offer]);
 
   return (

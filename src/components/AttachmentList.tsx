@@ -3,6 +3,7 @@ import { ActivityIndicator, ScrollView, Text, TouchableOpacity } from 'react-nat
 import { Feather } from '@expo/vector-icons';
 import { useMailSession } from '../auth/AuthContext';
 import { Attachment } from '../gmail/types';
+import { SessionStoppedError } from '../mail/sync';
 import { useColors } from '../theme/useColors';
 import { formatFileSize } from '../utils/fileSize';
 import { notify } from '../utils/notify';
@@ -17,9 +18,10 @@ export function AttachmentList({ messageId, attachments }: { messageId: string; 
     setOpeningId(partId);
     try {
       const data = (await sync.loadFiles(messageId, [partId])).get(partId);
-      if (!data) throw new Error('The file is missing');
+      if (data === undefined) throw new Error('The file is missing');
       await openFile({ filename, mimeType, data });
     } catch (error) {
+      if (error instanceof SessionStoppedError) return;
       console.warn('Could not open an attachment', error);
       notify('Could not open this file', 'Attachments are not saved on the device, so check your connection.');
     } finally {

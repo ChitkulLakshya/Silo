@@ -1,4 +1,4 @@
-import { buildEmailDocument, embedImages, hasRemoteImages } from '../gmail/emailHtml';
+import { buildEmailDocument, embedImages, findContentIds, hasRemoteImages } from '../gmail/emailHtml';
 import { applyLabelChange, belongsInList } from '../gmail/labels';
 import { MessageSummary } from '../gmail/types';
 import { formatListTime, groupByDay } from '../utils/dates';
@@ -78,6 +78,18 @@ describe('embedImages', () => {
 
   it('fills in the pictures it has', () => {
     expect(embed('image/png')).toBe('<img src="data:image/png;base64,a+/b"><img src="cid:b">');
+  });
+
+  it('understands unquoted addresses and styles, and leaves plain text alone', () => {
+    const html =
+      '<img src=cid:a><td background="cid:b"><p style="background:url(cid:c)">"cid:d"</p>' +
+      '<style><!-- p { background: url(cid:e) } --></style><img alt="1 > 0" src="cid:f">';
+    expect([...findContentIds(html)]).toEqual(['a', 'b', 'c', 'e', 'f']);
+
+    const text = '<p>"src=cid:a" url(cid:a)</p>';
+    expect([...findContentIds(text)]).toEqual([]);
+    const image = { partId: '1', contentId: 'a', mimeType: 'image/png' };
+    expect(embedImages(text, [image], new Map([['1', 'AAAA']]))).toBe(text);
   });
 
   it('refuses a type that would break out of the attribute', () => {

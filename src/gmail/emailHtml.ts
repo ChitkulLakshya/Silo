@@ -6,7 +6,11 @@ const REMOTE_CONTENT = /(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?\/\/
 
 export const hasRemoteImages = (html: string | null): boolean => html !== null && REMOTE_CONTENT.test(html);
 
-const CONTENT_ID = /(["'(]\s*)cid:([^"')\s]+)/gi;
+/** Tags and style sheets: the only places where an address can show a picture. */
+const MARKUP = /<style\b[\s\S]*?(?:<\/style>|$)|<[a-z](?:"[^"]*"|'[^']*'|[^"'<>])*>/gi;
+
+/** An image address in an attribute, quoted or not, or in a style. */
+const CONTENT_ID = /(\b(?:src|background)\s*=\s*["']?\s*|url\(\s*["']?\s*)cid:([^"')\s>]+)/gi;
 
 function decodeContentId(value: string): string {
   try {
@@ -18,17 +22,22 @@ function decodeContentId(value: string): string {
 
 /** The Content-IDs of the pictures that a body shows. */
 export const findContentIds = (html: string): Set<string> =>
-  new Set([...html.matchAll(CONTENT_ID)].map((match) => decodeContentId(match[2])));
+  new Set(
+    (html.match(MARKUP) ?? []).flatMap((markup) =>
+      [...markup.matchAll(CONTENT_ID)].map((match) => decodeContentId(match[2])),
+    ),
+  );
 
 /** Puts downloaded pictures into the body, where the policy below allows them without any request. */
 export function embedImages(html: string, images: InlineImage[], files: Map<string, string>): string {
-  return html.replace(CONTENT_ID, (match, before: string, contentId: string) => {
+  const embed = (match: string, before: string, contentId: string) => {
     const image = images.find((candidate) => candidate.contentId === decodeContentId(contentId));
     const data = image && files.get(image.partId);
     // The type comes from the sender and ends up inside an HTML attribute.
     if (!data || !/^image\/[\w.+-]+$/.test(image.mimeType)) return match;
     return `${before}data:${image.mimeType};base64,${base64UrlToBase64(data)}`;
-  });
+  };
+  return html.replace(MARKUP, (markup) => markup.replace(CONTENT_ID, embed));
 }
 
 interface EmailDocumentOptions {

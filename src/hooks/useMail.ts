@@ -190,14 +190,16 @@ export function useInlineImages(message: MessageDetail | undefined) {
 
 /**
  * Marks read, stars, archives or trashes. Saved at once, and delivered now or when next online.
+ * Resolves false if the message is no longer here.
  * `action` completes "Could not ..." if Gmail refuses; leave it out to fail quietly.
  */
 export function useChangeLabels() {
   const { store, sync } = useMailSession();
   return useCallback(
     async (id: string, change: LabelChange, action?: string) => {
-      await store.changeLabels(id, change, action ?? null);
+      const isChanged = await store.changeLabels(id, change, action ?? null);
       sync.sync();
+      return isChanged;
     },
     [store, sync],
   );

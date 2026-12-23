@@ -1,5 +1,7 @@
 import { useOfferUndo } from '../components/UndoBar';
+import { LabelChange } from '../gmail/labels';
 import { MessageSummary } from '../gmail/types';
+import { notify } from '../utils/notify';
 import { useChangeLabels } from './useMail';
 
 /** Archives or trashes a message, and offers to take it back. */
@@ -7,22 +9,26 @@ export function useMoveMessage() {
   const changeLabels = useChangeLabels();
   const offerUndo = useOfferUndo();
 
+  const move = async (id: string, change: LabelChange, reverse: LabelChange, action: string, done: string) => {
+    try {
+      if (!(await changeLabels(id, change, action))) return;
+      offerUndo({ text: done, undo: () => changeLabels(id, reverse, 'move this email back') });
+    } catch (error) {
+      console.warn('Could not move a message', error);
+      notify('Something went wrong', `Could not ${action}. Please try again.`);
+    }
+  };
+
   return {
-    archive: ({ id }: MessageSummary) => {
-      changeLabels(id, { remove: ['INBOX'] }, 'archive this email');
-      offerUndo({
-        text: 'Archived',
-        undo: () => changeLabels(id, { add: ['INBOX'] }, 'move this email back'),
-      });
-    },
-    trash: ({ id, labelIds }: MessageSummary) => {
-      const wasInInbox = labelIds.includes('INBOX');
-      changeLabels(id, { add: ['TRASH'], remove: ['INBOX'] }, 'delete this email');
-      offerUndo({
-        text: 'Moved to trash',
-        undo: () =>
-          changeLabels(id, { add: wasInInbox ? ['INBOX'] : [], remove: ['TRASH'] }, 'move this email back'),
-      });
-    },
+    archive: ({ id }: MessageSummary) =>
+      move(id, { remove: ['INBOX'] }, { add: ['INBOX'] }, 'archive this email', 'Archived'),
+    trash: ({ id, labelIds }: MessageSummary) =>
+      move(
+        id,
+        { add: ['TRASH'], remove: ['INBOX'] },
+        { add: labelIds.includes('INBOX') ? ['INBOX'] : [], remove: ['TRASH'] },
+        'delete this email',
+        'Moved to trash',
+      ),
   };
 }

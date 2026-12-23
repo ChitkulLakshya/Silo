@@ -123,3 +123,9 @@ it('takes a message out of the trash and back to the inbox', async () => {
   expect(fetchMock.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['untrash', 'modify']);
   expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ addLabelIds: ['INBOX'], removeLabelIds: [] });
 });
+
+it('renews a rejected token without waiting for the rest of the reply', async () => {
+  const stalled = { ok: false, status: 401, text: () => new Promise(() => {}) } as unknown as Response;
+  fetchMock.mockResolvedValueOnce(stalled).mockResolvedValueOnce(respond(200, { emailAddress: 'me@x.test' }));
+  await expect(setup(['old', 'new']).client.getProfile()).resolves.toEqual({ emailAddress: 'me@x.test' });
+});

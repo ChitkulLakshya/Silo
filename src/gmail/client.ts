@@ -76,7 +76,9 @@ async function send(url: string, init: RequestInit, timeout: number): Promise<Re
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
-    return { ok: response.ok, status: response.status, body: await response.text() };
+    // A rejected token needs no explanation, and must be noticed even if the rest never arrives.
+    const body = response.status === 401 ? '' : await response.text();
+    return { ok: response.ok, status: response.status, body };
   } catch (error) {
     throw new NetworkError('Could not reach Gmail', { cause: error });
   } finally {
@@ -229,7 +231,7 @@ export function createGmailClient(tokens: TokenSource, onSessionExpired: () => v
         const body = findPart(message?.payload, partId)?.body;
         const path = `/messages/${messageId}/attachments/${body?.attachmentId}`;
         const file = body?.attachmentId ? await request<{ data?: string }>(path, {}, FILE_TIMEOUT_MS) : body;
-        if (file?.data) files.set(partId, file.data);
+        if (file?.data !== undefined) files.set(partId, file.data);
       }
       return files;
     },
