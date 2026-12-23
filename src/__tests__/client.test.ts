@@ -2,7 +2,7 @@ import { createTokenCache } from '../auth/tokenCache';
 import { createGmailClient, GmailError, isRetryable, NetworkError, SessionExpiredError } from '../gmail/client';
 
 const respond = (status: number, body: object = {}) =>
-  ({ ok: status < 400, status, json: async () => body }) as Response;
+  ({ ok: status < 400, status, text: async () => JSON.stringify(body) }) as Response;
 
 const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
 const tokenOf = (call: number) => (fetchMock.mock.calls[call][1].headers as Record<string, string>).Authorization;
@@ -92,3 +92,19 @@ it.each([
   [new GmailError(404, '', ''), false],
   [new SessionExpiredError(), false],
 ])('decides whether to retry %s', (error, expected) => expect(isRetryable(error)).toBe(expected));
+
+it('gives up on a reply that stalls halfway', async () => {
+  jest.useFakeTimers();
+  fetchMock.mockImplementation(
+    async (_url, { signal }) =>
+      ({
+        ok: true,
+        status: 200,
+        text: () => new Promise((_, reject) => signal!.addEventListener('abort', () => reject(new Error('aborted')))),
+      }) as Response,
+  );
+  const result = expect(setup(['t']).client.getProfile()).rejects.toThrow(NetworkError);
+  await jest.advanceTimersByTimeAsync(31_000);
+  await result;
+  jest.useRealTimers();
+});

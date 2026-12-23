@@ -59,12 +59,22 @@ interface HistoryPage {
   nextPageToken?: string;
 }
 
-/** Without a limit, one request that never completes would hold up every later one. */
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+interface Reply {
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+/**
+ * Without a limit, one request that never completes would hold up every later one.
+ * The limit covers the whole reply, since a connection can also stall halfway through it.
+ */
+async function send(url: string, init: RequestInit): Promise<Reply> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    return { ok: response.ok, status: response.status, body: await response.text() };
   } catch (error) {
     throw new NetworkError('Could not reach Gmail', { cause: error });
   } finally {
@@ -72,13 +82,14 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
-async function toError(response: Response): Promise<GmailError> {
-  const body = await response.json().catch(() => null);
-  return new GmailError(
-    response.status,
-    body?.error?.errors?.[0]?.reason ?? '',
-    body?.error?.message ?? `Gmail request failed (${response.status})`,
-  );
+function toError({ status, body }: Reply): GmailError {
+  let details: { message?: string; errors?: { reason?: string }[] } | undefined;
+  try {
+    details = JSON.parse(body).error;
+  } catch {
+    // Not from the Gmail API itself, so there is nothing more to tell.
+  }
+  return new GmailError(status, details?.errors?.[0]?.reason ?? '', details?.message ?? `Gmail request failed (${status})`);
 }
 
 export function createGmailClient(tokens: TokenSource, onSessionExpired: () => void) {
@@ -91,28 +102,28 @@ export function createGmailClient(tokens: TokenSource, onSessionExpired: () => v
     }
   }
 
-  async function authorizedFetch(path: string, init: RequestInit): Promise<Response> {
-    const send = (token: string) =>
-      fetchWithTimeout(`${BASE_URL}${path}`, {
+  async function authorizedFetch(path: string, init: RequestInit): Promise<Reply> {
+    const attempt = (token: string) =>
+      send(`${BASE_URL}${path}`, {
         ...init,
         headers: { ...init.headers, Authorization: `Bearer ${token}` },
       });
 
     const token = await getToken();
-    const response = await send(token);
+    const response = await attempt(token);
     if (response.status !== 401) return response;
 
     await tokens.invalidateToken(token);
-    const retried = await send(await getToken());
+    const retried = await attempt(await getToken());
     if (retried.status === 401) throw new SessionExpiredError('Google rejected the session');
     return retried;
   }
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
-      const response = await authorizedFetch(path, init);
-      if (!response.ok) throw await toError(response);
-      return (await response.json()) as T;
+      const reply = await authorizedFetch(path, init);
+      if (!reply.ok) throw toError(reply);
+      return JSON.parse(reply.body) as T;
     } catch (error) {
       if (error instanceof SessionExpiredError) onSessionExpired();
       throw error;
