@@ -1,195 +1,231 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, FlatList, TouchableOpacity, Image, ScrollView } from 'react-native';
-import { useEmails } from '../../src/hooks/useGmail';
-import { InboxItem } from '../../src/components/InboxItem';
-import { ComposerSheet } from '../../src/components/ComposerSheet';
-import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { ComponentProps, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../src/context/AuthContext';
+import { useAuth, useMailSession } from '../../src/auth/AuthContext';
+import { Avatar } from '../../src/components/Avatar';
+import { DemoBar } from '../../src/components/DemoBar';
+import { ErrorView } from '../../src/components/ErrorView';
+import { IconButton } from '../../src/components/IconButton';
+import { MessageList } from '../../src/components/MessageList';
+import { OutboxList } from '../../src/components/OutboxList';
+import { useAccount, useMailbox, useOutbox, useSearch, useSyncStatus, useUnreadCount } from '../../src/hooks/useMail';
+import { confirm } from '../../src/utils/notify';
+
+interface Mailbox {
+  name: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+  labelIds: string[];
+}
+
+const MAILBOXES: Mailbox[] = [
+  { name: 'Inbox', icon: 'mail-outline', labelIds: ['INBOX'] },
+  { name: 'Starred', icon: 'star-outline', labelIds: ['STARRED'] },
+  { name: 'Sent', icon: 'send-outline', labelIds: ['SENT'] },
+  { name: 'Promotions', icon: 'pricetag-outline', labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] },
+  { name: 'Social', icon: 'people-outline', labelIds: ['INBOX', 'CATEGORY_SOCIAL'] },
+];
+
+const OUTBOX: Mailbox = { name: 'Outbox', icon: 'time-outline', labelIds: [] };
+
+function useDebounced(value: string, delay: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+function unreadHeadline(count: number | null): string {
+  if (count === null) return 'Inbox';
+  if (count === 0) return 'No unread email';
+  return `${count.toLocaleString()} unread ${count === 1 ? 'email' : 'emails'}`;
+}
+
+function Spinner() {
+  return (
+    <View className="flex-1 items-center justify-center">
+      <ActivityIndicator size="large" color="#0B69FF" />
+    </View>
+  );
+}
+
+function MailboxMessages({ labelIds }: { labelIds: string[] }) {
+  const mailbox = useMailbox(labelIds);
+  if (mailbox.isLoading) return <Spinner />;
+  if (mailbox.hasFailed) {
+    return <ErrorView message="This mailbox isn’t saved on your device yet." onRetry={mailbox.retry} />;
+  }
+  return (
+    <MessageList
+      messages={mailbox.messages}
+      emptyText="Nothing here."
+      onEndReached={mailbox.loadMore}
+      isLoadingMore={mailbox.isLoadingMore}
+    />
+  );
+}
+
+function SearchResults({ text }: { text: string }) {
+  const { messages, isSearching, isLocalOnly, loadMore, isLoadingMore } = useSearch(text);
+  if (isSearching && messages.length === 0) return <Spinner />;
+  return (
+    <>
+      {isLocalOnly && (
+        <Text className="px-6 pb-2 text-xs text-gray-600">Gmail can’t be reached. Showing matches in saved mail.</Text>
+      )}
+      <MessageList
+        messages={messages}
+        emptyText="No email matches your search."
+        onEndReached={loadMore}
+        isLoadingMore={isLoadingMore}
+      />
+    </>
+  );
+}
+
+function SyncBanner() {
+  const { problem } = useSyncStatus();
+  if (!problem) return null;
+  return (
+    <Text accessibilityRole="alert" className="mx-6 mb-2 px-4 py-2 rounded-xl bg-amber-100 text-amber-900 text-xs">
+      {problem === 'offline'
+        ? 'You’re offline. Showing saved mail; changes will be sent when you reconnect.'
+        : 'Couldn’t sync with Gmail. Silo will keep trying.'}
+    </Text>
+  );
+}
 
 export default function InboxScreen() {
-  const { 
-    data, 
-    isLoading, 
-    error, 
-    fetchNextPage, 
-    hasNextPage, 
-    isFetchingNextPage 
-  } = useEmails();
-  
-  const { user } = useAuth();
-  const bottomSheetModalRef = useRef<BottomSheetModal>(null);
-  const [activeCategory, setActiveCategory] = useState('Inbox');
+  const router = useRouter();
+  const { signOut } = useAuth();
+  const { demo } = useMailSession();
+  const email = useAccount();
+  const unreadCount = useUnreadCount();
+  const outbox = useOutbox();
 
-  const handlePresentModalPress = useCallback(() => {
-    bottomSheetModalRef.current?.present();
-  }, []);
+  const [selected, setSelected] = useState(MAILBOXES[0]);
+  // The Outbox disappears once everything is sent.
+  const mailbox = selected === OUTBOX && outbox.length === 0 ? MAILBOXES[0] : selected;
+  const mailboxes = outbox.length > 0 ? [OUTBOX, ...MAILBOXES] : MAILBOXES;
 
-  const renderItem = useCallback(({ item }: any) => {
-    return <InboxItem email={item} />;
-  }, []);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const debouncedSearch = useDebounced(searchText.trim(), 400);
+  // Closing search takes effect at once rather than after the delay.
+  const search = isSearching && searchText ? debouncedSearch : '';
 
-  const handleLoadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const closeSearch = () => {
+    setIsSearching(false);
+    setSearchText('');
+  };
 
-  const renderFooter = useCallback(() => {
-    if (!isFetchingNextPage) return null;
-    return (
-      <View className="py-6 items-center">
-        <ActivityIndicator size="small" color="#0B69FF" />
-      </View>
-    );
-  }, [isFetchingNextPage]);
-
-  if (isLoading) {
-    return (
-      <View className="flex-1 bg-[#F8F9FA] items-center justify-center">
-        <ActivityIndicator size="large" color="#0B69FF" />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View className="flex-1 bg-[#F8F9FA] items-center justify-center p-6">
-        <Text className="text-red-500 font-semibold text-center">Error loading emails</Text>
-      </View>
-    );
-  }
-
-  const emails = data?.pages.flatMap((page) => page.emails) ?? [];
-
-  // Group emails for Today / Yesterday view matching the design mockup
-  const todayEmails = emails.slice(0, 3);
-  const yesterdayEmails = emails.slice(3);
-
-  const categories = [
-    { name: 'Inbox', icon: 'mail-outline', count: emails.length },
-    { name: 'Outbox', icon: 'send-outline' },
-    { name: 'Promotions', icon: 'pricetag-outline' },
-    { name: 'Social', icon: 'people-outline' },
-  ];
+  const unsent = outbox.length === 1 ? '1 unsent email' : `${outbox.length} unsent emails`;
+  const signOutWarning = outbox.length
+    ? `${unsent} will be lost, and saved mail will be erased from this device.`
+    : 'Saved mail will be erased from this device.';
+  const leave = () => {
+    signOut().catch(console.warn);
+  };
+  // The demo has nothing to lose.
+  const askToLeave = demo ? leave : () => confirm('Sign out?', signOutWarning, 'Sign out', leave);
+  const leaveLabel = demo ? 'Leave demo' : 'Sign out';
 
   return (
-    <View className="flex-1 bg-[#F8F9FA]">
-      {/* Premium Header */}
-      <View className="px-6 pt-14 pb-4 flex-row justify-between items-center bg-[#F8F9FA]">
-        <View className="flex-row items-center">
-          <Image 
-            source={{ uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' }} 
-            className="w-10 h-10 rounded-full"
+    <SafeAreaView className="flex-1 bg-[#F8F9FA]" edges={['top', 'left', 'right']}>
+      {demo && <DemoBar demo={demo} />}
+      {isSearching ? (
+        <View className="px-6 py-4 flex-row items-center gap-3">
+          <TextInput
+            autoFocus
+            accessibilityLabel="Search all mail"
+            placeholder="Search all mail"
+            placeholderTextColor="#6B7280"
+            value={searchText}
+            onChangeText={setSearchText}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            className="flex-1 h-11 px-4 rounded-full bg-white border border-gray-200 text-gray-900"
           />
-          <View className="ml-3">
-            <Text className="text-gray-900 font-bold text-sm">{user?.email || 'arlene@mail.com'}</Text>
-            <TouchableOpacity>
-              <Text className="text-gray-400 text-xs font-semibold">Change email</Text>
-            </TouchableOpacity>
-          </View>
+          <IconButton icon="close" label="Close search" onPress={closeSearch} />
         </View>
-        <View className="flex-row items-center gap-4">
-          <TouchableOpacity className="w-10 h-10 bg-white rounded-full items-center justify-center shadow-sm">
-            <Feather name="search" size={18} color="#1A1C1E" />
+      ) : (
+        <View className="px-6 py-4 flex-row justify-between items-center">
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Signed in as ${email}. ${leaveLabel}`}
+            onPress={askToLeave}
+            className="flex-row items-center flex-1 mr-3"
+          >
+            <Avatar name={email} />
+            <View className="ml-3 flex-1">
+              <Text className="text-gray-900 font-bold text-sm" numberOfLines={1}>
+                {email}
+              </Text>
+              <Text className="text-gray-500 text-xs font-semibold">{leaveLabel}</Text>
+            </View>
           </TouchableOpacity>
-          <TouchableOpacity className="w-10 h-10 bg-white rounded-full items-center justify-center shadow-sm">
-            <Feather name="grid" size={18} color="#1A1C1E" />
-          </TouchableOpacity>
+          <IconButton icon="search" label="Search" onPress={() => setIsSearching(true)} />
         </View>
-      </View>
+      )}
 
-      {/* Headline */}
-      <View className="px-6 py-4">
-        <Text className="text-3xl font-extrabold text-gray-900 leading-tight">
-          {emails.length} unread mail{'\n'}in inbox
-        </Text>
-      </View>
-
-      {/* Horizontal Category Scroll */}
-      <View className="py-2">
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 24, gap: 12 }}
-        >
-          {categories.map((cat) => {
-            const isActive = activeCategory === cat.name;
-            return (
-              <TouchableOpacity
-                key={cat.name}
-                onPress={() => setActiveCategory(cat.name)}
-                className={`flex-row items-center px-4 py-2.5 rounded-full ${
-                  isActive ? 'bg-[#0B69FF]' : 'bg-white border border-gray-100'
-                }`}
-                style={isActive ? { shadowColor: '#0B69FF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8, elevation: 4 } : null}
-              >
-                <Ionicons 
-                  name={cat.icon as any} 
-                  size={16} 
-                  color={isActive ? '#FFFFFF' : '#6C737F'} 
-                />
-                <Text className={`ml-2 font-bold text-sm ${isActive ? 'text-white' : 'text-gray-500'}`}>
-                  {cat.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* Email List grouped by Today / Yesterday */}
-      <ScrollView 
-        className="flex-1 mt-4" 
-        contentContainerStyle={{ paddingBottom: 120 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {emails.length === 0 ? (
-          <View className="py-20 items-center justify-center">
-            <Text className="text-lg font-semibold text-gray-400">Your inbox is empty.</Text>
+      {!isSearching && (
+        <>
+          <Text accessibilityRole="header" className="px-6 py-4 text-3xl font-extrabold text-gray-900">
+            {mailbox.name === 'Inbox' ? unreadHeadline(unreadCount) : mailbox.name}
+          </Text>
+          <View className="py-2">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 24, gap: 12 }}
+            >
+              {mailboxes.map((item) => {
+                const isActive = item === mailbox;
+                return (
+                  <TouchableOpacity
+                    key={item.name}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    onPress={() => setSelected(item)}
+                    className={`flex-row items-center px-4 py-2.5 rounded-full border ${
+                      isActive ? 'bg-[#0B69FF] border-[#0B69FF]' : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <Ionicons name={item.icon} size={16} color={isActive ? '#FFFFFF' : '#4B5563'} />
+                    <Text className={`ml-2 font-bold text-sm ${isActive ? 'text-white' : 'text-gray-600'}`}>
+                      {item.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
-        ) : (
-          <>
-            {todayEmails.length > 0 && (
-              <View className="mb-6">
-                <Text className="px-6 mb-3 text-xs font-bold text-gray-400 uppercase tracking-wider">Today</Text>
-                {todayEmails.map((email) => (
-                  <InboxItem key={email.id} email={email} />
-                ))}
-              </View>
-            )}
+        </>
+      )}
 
-            {yesterdayEmails.length > 0 && (
-              <View>
-                <Text className="px-6 mb-3 text-xs font-bold text-gray-400 uppercase tracking-wider">Yesterday</Text>
-                {yesterdayEmails.map((email) => (
-                  <InboxItem key={email.id} email={email} />
-                ))}
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+      <SyncBanner />
 
-      {/* Floating Action Button - FAB matching the design */}
-      <TouchableOpacity 
+      {search ? (
+        <SearchResults key={search} text={search} />
+      ) : mailbox === OUTBOX ? (
+        <OutboxList items={outbox} />
+      ) : (
+        <MailboxMessages key={mailbox.name} labelIds={mailbox.labelIds} />
+      )}
+
+      <TouchableOpacity
         activeOpacity={0.8}
-        className="absolute bottom-8 right-6 bg-[#35C2C1] px-5 py-3.5 rounded-2xl flex-row items-center shadow-lg"
-        style={{ shadowColor: '#35C2C1', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 10, elevation: 6 }}
-        onPress={handlePresentModalPress}
+        accessibilityRole="button"
+        className="absolute bottom-8 right-6 bg-[#0F766E] px-5 py-3.5 rounded-2xl flex-row items-center shadow-lg"
+        onPress={() => router.push('/compose')}
       >
-        <Feather name="plus" size={18} color="#FFFFFF" className="mr-1.5" />
-        <Text className="text-white font-extrabold text-sm tracking-wide">Compose</Text>
+        <Feather name="plus" size={18} color="#FFFFFF" />
+        <Text className="ml-1.5 text-white font-extrabold text-sm">Compose</Text>
       </TouchableOpacity>
-
-      <BottomSheetModal
-        ref={bottomSheetModalRef}
-        snapPoints={['50%', '92%']}
-        index={1}
-        backgroundStyle={{ backgroundColor: '#FFFFFF', borderRadius: 32 }}
-      >
-        <ComposerSheet onClose={() => bottomSheetModalRef.current?.dismiss()} />
-      </BottomSheetModal>
-    </View>
+    </SafeAreaView>
   );
 }

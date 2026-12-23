@@ -1,13 +1,14 @@
 {
   "expo": {
-    "name": "zen-mail",
-    "slug": "zen-mail",
+    "name": "Silo",
+    "slug": "silo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.chitkullakshya.zenmail"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.chitkullakshya.zenmail"
+      "package": "com.chitkullakshya.zenmail",
+      "allowBackup": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -26,8 +28,20 @@
       "expo-router",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-secure-store",
-      "expo-sqlite"
-    ]
+      "expo-font",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ]
+    ],
+    "scheme": "silo"
   }
 }

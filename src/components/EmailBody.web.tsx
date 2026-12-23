@@ -1,0 +1,14 @@
+import { EmailBodyProps } from './EmailBody.types';
+import { buildEmailDocument } from '../gmail/emailHtml';
+
+/** The empty-by-default sandbox disables scripts and isolates the email from the app's origin. */
+export function EmailBody({ message, allowRemoteImages }: EmailBodyProps) {
+  return (
+    <iframe
+      title="Message body"
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      srcDoc={buildEmailDocument(message, { allowRemoteImages, linkTarget: '_blank' })}
+      style={{ flex: 1, border: 'none', width: '100%' }}
+    />
+  );
+}
