@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DemoGmail } from '../demo/demoGmail';
-import { isDemoLink } from '../demo/link';
+import { isDemoLink, rememberDemo } from '../demo/link';
 import { createGmailClient } from '../gmail/client';
 import { openDatabase, openDemoDatabase, resetDatabase } from '../mail/database';
 import { MailStore } from '../mail/store';
@@ -76,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const startDemo = useCallback(async () => {
     const demo = new DemoGmail();
+    rememberDemo(true);
     startSession(await MailStore.open(await openDemoDatabase()), demo);
   }, [startSession]);
 
@@ -129,7 +130,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Must not get in the way of erasing mail and signing out.
       console.warn('Could not remove opened attachments', error);
     }
-    if (wasDemo) return;
+    if (wasDemo) {
+      rememberDemo(false);
+      return;
+    }
     await Promise.all([store?.erase(), googleAuth.signOut()]);
   }, [leaveSession, store]);
 

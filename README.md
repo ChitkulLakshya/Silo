@@ -13,6 +13,9 @@ for Gmail access only, so your work mail stays separate from Drive, Photos and e
 - Inbox, Starred, Sent, Promotions and Social, grouped by day, with the real unread count
 - Search across all mail
 - Read, reply (kept in the same conversation), forward, star, archive and delete
+- Open attachments, and see pictures embedded in the text
+- Undo for archive and delete
+- Light and dark, following the device
 - **Demo mode.** Try everything with made-up mail and no account
 - **Works offline.** The inbox opens from the device, with the newest 30 messages saved in full. Archive, star,
   delete, reply and send without a connection; it all reaches Gmail when you are back online
@@ -50,14 +53,17 @@ lives in memory, separate from any saved mail, and nothing you send goes anywher
   policy that blocks scripts, frames, forms and every network request
 - **Tracking pixels are blocked.** Remote images load only when you ask for them
 - **Senders cannot borrow a brand.** Avatars are initials, and the real address is always shown
+- **Attachments are not kept.** Opening one downloads it and hands it to the app you choose. The temporary copy is
+  removed when you open another or sign out
 - **Signing out erases** all saved mail, and so does signing in with a different account
 
 ## Known limitations
 
 - Syncs while the app is open, not in the background, and has no notifications
 - Saved mail is not trimmed over time; signing out clears it
-- Attachments are listed but cannot be opened, and forwards leave them out
-- Images embedded in a message are not shown
+- Attachments need a connection, cannot be added to a message, and are left out of forwards
+- HTML email keeps its white page in dark mode, since its colours assume one
+- Not yet tested on a physical device or against a live Gmail account
 - Messages are written in plain text
 - On web, Google issues no refresh token, so you sign in again after about an hour, and
   mail is kept in memory only, so a reload clears it
@@ -86,7 +92,7 @@ these points.
 ## Stack
 
 Expo SDK 57 · React Native 0.86 · React 19 · TypeScript (strict) · Expo Router · TanStack Query · SQLite ·
-NativeWind · Google Sign-In · Jest
+NativeWind · Google Sign-In · Jest · Playwright
 
 ## Getting started
 
@@ -125,7 +131,9 @@ src/
   gmail/             API client, MIME parsing and building, safe HTML. No React, unit-tested
   hooks/             What screens use to read and change mail
   components/        Shared UI
-  utils/             Dates, dialogs
+  theme/             Light and dark colours
+  utils/             Dates, dialogs, opening files
+e2e/                 Browser tests of the web app (Playwright)
 ```
 
 ## Checks
@@ -134,17 +142,26 @@ src/
 npm run check
 ```
 
-This runs the type-check, linter and unit tests. CI runs all three on every pull request and also builds the Android and
-web bundles.
+This runs the type-check, the linter, and the unit and component tests. The browser tests run the web app from start to
+finish, and scan every screen for accessibility problems in light and dark:
+
+```bash
+npx playwright install chromium
+npm run e2e:build
+npm run e2e
+```
+
+CI runs all of these on every pull request, and also builds the Android bundle.
 
 ## Roadmap
 
 1. ~~One working app, clean install, CI~~
 2. ~~Token refresh, correct message parsing, real dates and unread counts, reply/forward/search~~
 3. ~~Offline-first: SQLite as the source of truth, incremental sync, queued offline actions~~
-4. Component and end-to-end tests
+4. ~~Component and end-to-end tests~~
 5. ~~Demo mode with sample data~~
-6. Dark mode, accessibility
+6. ~~Dark mode, accessibility~~
+7. Attachments in new mail, notifications, a published Android build
 
 ## License
 

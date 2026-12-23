@@ -32,7 +32,7 @@ export function MessageList({ messages, emptyText, onEndReached, isLoadingMore }
       keyExtractor={(message) => message.id}
       renderItem={({ item }) => <InboxItem message={item} />}
       renderSectionHeader={({ section }) => (
-        <Text className="px-6 pt-5 pb-2 text-xs font-bold text-muted uppercase tracking-wider">
+        <Text accessibilityRole="header" className="px-6 pt-5 pb-2 text-xs font-bold text-muted uppercase tracking-wider">
           {section.title}
         </Text>
       )}

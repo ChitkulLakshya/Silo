@@ -13,6 +13,10 @@ export function Avatar({ name }: { name: string }) {
 
   return (
     <View
+      // Repeats the name beside it.
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       className="w-11 h-11 rounded-full items-center justify-center"
       style={{ backgroundColor: COLORS[hash % COLORS.length] }}
     >
